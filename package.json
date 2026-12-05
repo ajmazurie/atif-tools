@@ -1,0 +1,25 @@
+{
+  "name": "atif-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Convert Cursor session storage to ATIF-v1.8 and ATIF-v1.8 to JSON Canvas 1.0.",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "pnpm@11.9.0",
+  "bin": {
+    "cursor-to-atif": "./dist/tools/cursor-to-atif/cursor-to-atif.js",
+    "atif-to-canvas": "./dist/tools/atif-to-canvas/atif-to-canvas.js"
+  },
+  "scripts": {
+    "build": "tsc --project tsconfig.json && chmod +x dist/tools/cursor-to-atif/cursor-to-atif.js dist/tools/atif-to-canvas/atif-to-canvas.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit --project tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.0"
+  }
+}
