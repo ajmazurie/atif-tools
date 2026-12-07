@@ -5,13 +5,13 @@ import { describe, expect, it } from "vitest";
 
 import type { Trajectory } from "../src/commons/atif/types.js";
 import type { Io } from "../src/commons/io.js";
+import type { DocumentOptions } from "../src/commons/trajectory/format.js";
 import { main as htmlMain } from "../src/tools/atif-to-html/atif-to-html.js";
 import { trajectoryToHtml } from "../src/tools/atif-to-html/html/render.js";
-import type { HtmlOptions } from "../src/tools/atif-to-html/html/types.js";
 import { main as cursorMain } from "../src/tools/cursor-to-atif/cursor-to-atif.js";
 import { glassDb, ROOT_ID } from "./fixture.js";
 
-const HTML_OPTS: HtmlOptions = {
+const HTML_OPTS: DocumentOptions = {
   timeZone: "UTC",
   includeTools: false,
   includeThinking: false,

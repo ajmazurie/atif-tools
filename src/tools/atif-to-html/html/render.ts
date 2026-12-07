@@ -5,6 +5,7 @@ import {
   formatTurnTimestamp,
   rebaseMediaPath,
   trimOuterBlankLines,
+  type DocumentOptions,
 } from "../../../commons/trajectory/format.js";
 import {
   atifToolsBag,
@@ -15,7 +16,6 @@ import {
 } from "../../../commons/trajectory/tree.js";
 import { escapeHtml, markdownToHtml, sanitizeUrl } from "./markdown.js";
 import { linkChildQuotesInSteps, type ChildQuoteRef, type StepHtmlEntry } from "./refs.js";
-import type { HtmlOptions } from "./types.js";
 
 const STYLES = `:root {
   --bg: #ffffff;
@@ -311,8 +311,12 @@ const MERMAID_SCRIPT = `window.addEventListener("DOMContentLoaded", async () => 
   }
 });`;
 
-/** Render a validated ATIF-v1.8 trajectory as a single self-contained HTML5 document. */
-export function trajectoryToHtml(trajectory: Trajectory, options: HtmlOptions): string {
+/**
+ * Render a validated ATIF-v1.8 trajectory as a single HTML5 document with inline CSS and JS.
+ * Documents containing `mermaid` code fences also include a deferred jsDelivr Mermaid loader
+ * that falls back to the raw `<pre><code>` block when offline or on syntax errors.
+ */
+export function trajectoryToHtml(trajectory: Trajectory, options: DocumentOptions): string {
   const root = buildTrajectoryTree(trajectory, options);
   const nodes = preorder(root);
   const rootHeading = resolveSessionHeading(root, true, options.deeplinks);
@@ -376,7 +380,7 @@ function renderMetadataList(trajectory: Trajectory): string {
   return `<ul class="meta-list">${items.join("")}</ul>`;
 }
 
-function renderSidebar(nodes: TrajectoryNode[], options: HtmlOptions): string {
+function renderSidebar(nodes: TrajectoryNode[], options: DocumentOptions): string {
   const items = nodes.map((node, index) => {
     const label = nodeDisplayLabel(node, index === 0, options);
     const turns = node.steps.filter((step) => step.source === "user").length;
@@ -389,7 +393,7 @@ function renderSidebar(nodes: TrajectoryNode[], options: HtmlOptions): string {
 function renderNodeSection(
   node: TrajectoryNode,
   isRoot: boolean,
-  options: HtmlOptions,
+  options: DocumentOptions,
   state: { hasDetails: boolean; matchedChildIds: Set<string> },
 ): string {
   const parts: string[] = [];
@@ -441,7 +445,7 @@ function renderNodeSection(
 function renderStepArticle(
   step: Step,
   node: TrajectoryNode,
-  options: HtmlOptions,
+  options: DocumentOptions,
   state: { hasDetails: boolean; matchedChildIds: Set<string> },
   messageHtml: string,
 ): string | undefined {
@@ -493,7 +497,7 @@ function renderStepArticle(
     .join("\n");
 }
 
-function renderMessageContent(message: string | ContentPart[], options: HtmlOptions): string {
+function renderMessageContent(message: string | ContentPart[], options: DocumentOptions): string {
   const mdOpts = mdOptions(options);
   if (typeof message === "string") {
     const trimmed = message.trim();
@@ -518,7 +522,7 @@ function renderMessageContent(message: string | ContentPart[], options: HtmlOpti
   return chunks.join("\n");
 }
 
-function renderMediaPartHtml(part: Exclude<ContentPart, { type: "text" }>, options: HtmlOptions): string {
+function renderMediaPartHtml(part: Exclude<ContentPart, { type: "text" }>, options: DocumentOptions): string {
   const rebased = rebaseMediaPath(part.source.path, options.mediaBaseDir, options.outputBaseDir);
   const safe = sanitizeUrl(rebased);
   if (part.type === "image") {
@@ -531,7 +535,7 @@ function renderMediaPartHtml(part: Exclude<ContentPart, { type: "text" }>, optio
     : `<p>${escapeHtml(`[audio: ${part.source.path}]`)}</p>`;
 }
 
-function renderToolsAndObservations(calls: ToolCall[], results: ObservationResult[], options: HtmlOptions): string {
+function renderToolsAndObservations(calls: ToolCall[], results: ObservationResult[], options: DocumentOptions): string {
   if (calls.length === 0 && results.length === 0) return "";
   const knownCallIds = new Set(calls.map((call) => call.tool_call_id));
   const byCallId = new Map<string, ObservationResult[]>();
@@ -571,7 +575,10 @@ function renderToolsAndObservations(calls: ToolCall[], results: ObservationResul
   return blocks.join("\n");
 }
 
-function renderObservationContent(content: string | ContentPart[] | null | undefined, options: HtmlOptions): string {
+function renderObservationContent(
+  content: string | ContentPart[] | null | undefined,
+  options: DocumentOptions,
+): string {
   if (content === undefined || content === null) return "";
   if (typeof content === "string") {
     if (!content.trim()) return "";
@@ -597,7 +604,7 @@ function renderObservationContent(content: string | ContentPart[] | null | undef
   return chunks.join("\n");
 }
 
-function mdOptions(options: HtmlOptions): { rebasePath?: (rawPath: string) => string } {
+function mdOptions(options: DocumentOptions): { rebasePath?: (rawPath: string) => string } {
   if (!options.mediaBaseDir || !options.outputBaseDir) return {};
   return {
     rebasePath: (rawPath) => rebaseMediaPath(rawPath, options.mediaBaseDir, options.outputBaseDir),
@@ -621,7 +628,7 @@ function renderHeadingLink(heading: { label: string; href?: string }): string {
   return `<a href="${escapeHtml(heading.href)}"${rel}>${escapeHtml(heading.label)}</a>`;
 }
 
-function nodeDisplayLabel(node: TrajectoryNode, isRoot: boolean, options: HtmlOptions): string {
+function nodeDisplayLabel(node: TrajectoryNode, isRoot: boolean, options: DocumentOptions): string {
   if (node.kind === "branch") {
     const stamp = formatTurnTimestamp(node.firstTimestamp, options.timeZone);
     return stamp ? `Branch · ${stamp}` : "Branch";

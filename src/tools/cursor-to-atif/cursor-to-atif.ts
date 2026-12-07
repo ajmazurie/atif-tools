@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 
 import { validateTrajectory } from "../../commons/atif/validate.js";
 import { ToolError } from "../../commons/errors.js";
-import { defaultIo, isDirectRun, writeJson, type Io } from "../../commons/io.js";
+import { defaultIo, isDirectRun, runCli, stringOption, writeJson, type Io } from "../../commons/io.js";
 import { defaultDbPath, openReadOnly } from "./cursor/db.js";
 import {
   buildTree,
@@ -37,18 +37,7 @@ Diagnostics go to stderr.
 `;
 
 export function main(argv: string[], io: Io = defaultIo()): number {
-  try {
-    run(argv, io);
-    return 0;
-  } catch (error) {
-    if (error instanceof ToolError) {
-      io.stderr(`error: ${error.message}\n`);
-      return error.exitCode;
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    io.stderr(`error: ${message}\n`);
-    return 1;
-  }
+  return runCli(() => run(argv, io), io);
 }
 
 function run(argv: string[], io: Io): void {
@@ -135,10 +124,6 @@ function parse(argv: string[]): { values: Record<string, string | boolean | unde
   } catch (error) {
     throw new ToolError(1, error instanceof Error ? error.message : String(error));
   }
-}
-
-function stringOption(value: string | boolean | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
 }
 
 function parseLimit(raw: string | undefined): number {

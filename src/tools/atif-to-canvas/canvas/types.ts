@@ -1,3 +1,4 @@
+import { isPlainObject } from "../../../commons/atif/validate.js";
 import { hostTimeZone } from "../../../commons/trajectory/format.js";
 
 const CANVAS_COLOR = /^(?:#[0-9A-Fa-f]{6}|[1-6])$/;
@@ -62,7 +63,7 @@ export const DEFAULT_CANVAS_OPTIONS: CanvasOptions = {
  */
 export function validateCanvas(value: unknown): string[] {
   const errors: string[] = [];
-  if (!isObject(value)) return ["canvas: expected an object"];
+  if (!isPlainObject(value)) return ["canvas: expected an object"];
   const nodes = value["nodes"] ?? [];
   const edges = value["edges"] ?? [];
   if (!Array.isArray(nodes)) errors.push("canvas.nodes: expected an array");
@@ -72,7 +73,7 @@ export function validateCanvas(value: unknown): string[] {
   const nodeIds = new Set<string>();
   nodes.forEach((node, index) => {
     const path = `nodes[${index}]`;
-    if (!isObject(node)) {
+    if (!isPlainObject(node)) {
       errors.push(`${path}: expected an object`);
       return;
     }
@@ -93,7 +94,7 @@ export function validateCanvas(value: unknown): string[] {
   const edgeIds = new Set<string>();
   edges.forEach((edge, index) => {
     const path = `edges[${index}]`;
-    if (!isObject(edge)) {
+    if (!isPlainObject(edge)) {
       errors.push(`${path}: expected an object`);
       return;
     }
@@ -115,8 +116,4 @@ export function validateCanvas(value: unknown): string[] {
     }
   });
   return errors;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

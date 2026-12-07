@@ -3,13 +3,16 @@ import { createHash } from "node:crypto";
 import type { Step, Trajectory } from "../atif/types.js";
 import { isPlainObject } from "../atif/validate.js";
 
+/** One session or selection-branch node in the normalized trajectory tree consumed by all exporters. */
 export interface TrajectoryNode {
   id: string;
   kind: "session" | "branch";
   trajectoryId: string;
   title?: string;
   deeplink?: string;
+  /** Opening quoted selection attached to this node, when it is a branch or non-root subagent. */
   quote?: string;
+  /** `step_id` whose `extra.atif_tools.selection` populated `quote`, used to avoid rendering it twice. */
   quoteStepId?: number;
   steps: Step[];
   depth: number;
@@ -18,6 +21,7 @@ export interface TrajectoryNode {
   children: TrajectoryNode[];
 }
 
+/** Rendering flags that govern branch splitting and empty-node pruning in `buildTrajectoryTree`. */
 export interface TreeOptions {
   includeTools: boolean;
   includeThinking: boolean;
@@ -72,6 +76,7 @@ export function buildTrajectoryTree(root: Trajectory, options: TreeOptions): Tra
   return rootNodes.main;
 }
 
+/** Return all nodes in depth-first preorder starting at `root`. */
 export function preorder(root: TrajectoryNode): TrajectoryNode[] {
   const ordered: TrajectoryNode[] = [];
   const visit = (node: TrajectoryNode): void => {
@@ -97,6 +102,7 @@ export function nodeTitle(node: TrajectoryNode): string | undefined {
   return node.title ?? (node.deeplink ? `Session ${node.trajectoryId.slice(0, 8)}` : undefined);
 }
 
+/** Return the producer-neutral `extra.atif_tools` object when present and plain, or `undefined`. */
 export function atifToolsBag(extra: Step["extra"]): Record<string, unknown> | undefined {
   if (!extra) return undefined;
   return isPlainObject(extra["atif_tools"]) ? extra["atif_tools"] : undefined;
@@ -112,6 +118,7 @@ export function messageText(step: Step): string {
   return step.message.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
 
+/** True when `step` produces visible output under `options` (used to prune empty subagent nodes). */
 export function stepHasRenderableContent(step: Step, options: TreeOptions): boolean {
   if (step.source === "user") return true;
   if (options.includeThinking && step.reasoning_content?.trim()) return true;

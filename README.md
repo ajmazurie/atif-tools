@@ -15,6 +15,12 @@ pnpm build
 
 The build writes `dist/tools/cursor-to-atif/cursor-to-atif.js`, `dist/tools/atif-to-canvas/atif-to-canvas.js`, `dist/tools/atif-to-md/atif-to-md.js`, and `dist/tools/atif-to-html/atif-to-html.js`. Every command accepts `--help`.
 
+To install standalone shell shims for all four commands into `~/.local/bin` (override with `prefix=/some/path`):
+
+```sh
+make install
+```
+
 ```sh
 pnpm test
 pnpm typecheck
@@ -96,7 +102,7 @@ node dist/tools/cursor-to-atif/cursor-to-atif.js export 00000000-0000-0000-0000-
   | node dist/tools/atif-to-md/atif-to-md.js - --timezone UTC -o session.md
 ```
 
-Headings mirror the conversation tree (root session at level 1, branches and subagents nested up to level 6) and are separated by `---` horizontal rules. User and system turns render as standard blockquotes. Embedded Cursor visualization tags outside code blocks become standard Markdown links, and relative media paths are rebased from the input file directory to the output file directory (or the current working directory for stdin/stdout). Tool calls and thinking are omitted unless you pass `--include-tools` or `--include-thinking`. Selection branching, subagent attachment, `--timezone`, `--no-branches`, and `--no-deeplinks` match `atif-to-canvas`.
+Headings mirror the conversation tree (root session at level 1, branches and subagents nested up to level 6) and are separated by `---` horizontal rules. Root metadata (agent, model, workspace, and final metrics) renders as a bullet list under the top heading. User and system turns render as standard blockquotes. Embedded Cursor visualization tags outside code blocks become standard Markdown links, and relative media paths are rebased from the input file directory to the output file directory (or the current working directory for stdin/stdout). Tool calls and thinking are omitted unless you pass `--include-tools` or `--include-thinking`; when included, tool arguments and text observations are fenced with dynamically sized backtick runs. Selection branching, subagent attachment, `--timezone`, `--no-branches`, and `--no-deeplinks` match `atif-to-canvas`.
 
 ## Render HTML
 
@@ -108,7 +114,7 @@ node dist/tools/cursor-to-atif/cursor-to-atif.js export 00000000-0000-0000-0000-
   | node dist/tools/atif-to-html/atif-to-html.js - --timezone UTC -o session.html
 ```
 
-Branched or multi-subagent sessions include a sticky navigation tree sidebar; single-node sessions omit it. Thinking and tool calls use native `<details>` elements when `--include-thinking` or `--include-tools` is set, so reading, navigation, and collapsing work even without JavaScript. `--timezone`, `--no-branches`, and `--no-deeplinks` match `atif-to-canvas`.
+Branched or multi-subagent sessions include a sticky navigation tree sidebar; single-node sessions omit it. Quoted snippets in parent steps receive inline pill links to their child sections, and child headers carry matching pill links back to the quoted parent location. Code blocks wrap long lines and include copy buttons, a search bar filters visible steps, and thinking and tool calls use native `<details>` elements (expanded automatically when printing) when `--include-thinking` or `--include-tools` is set. `--timezone`, `--no-branches`, and `--no-deeplinks` match `atif-to-canvas`.
 
 ## Exit codes
 

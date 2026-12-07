@@ -1,6 +1,13 @@
 import type { Trajectory } from "../../../commons/atif/types.js";
-import { atifToolsBag, buildCardTree, cardTitle, messageText, preorder, type Card } from "./layout.js";
-import { formatTurnTimestamp } from "./render.js";
+import { formatTurnTimestamp } from "../../../commons/trajectory/format.js";
+import {
+  atifToolsBag,
+  buildTrajectoryTree,
+  messageText,
+  nodeTitle,
+  preorder,
+  type TrajectoryNode,
+} from "../../../commons/trajectory/tree.js";
 import type { CanvasOptions } from "./types.js";
 
 export interface CardInspection {
@@ -44,7 +51,7 @@ export interface CanvasInspection {
  * step mappings, and structural warnings without running prose heuristics.
  */
 export function inspectTrajectory(trajectory: Trajectory, options: CanvasOptions): CanvasInspection {
-  const cards = preorder(buildCardTree(trajectory, options));
+  const cards = preorder(buildTrajectoryTree(trajectory, options));
   const depthCounts = new Map<number, number>();
   let sessionCardCount = 0;
 
@@ -60,7 +67,7 @@ export function inspectTrajectory(trajectory: Trajectory, options: CanvasOptions
       userTurnCount: card.steps.filter((step) => step.source === "user").length,
       stepIds: card.steps.map((step) => step.step_id),
     };
-    const title = cardTitle(card);
+    const title = nodeTitle(card);
     if (title) summary.title = title;
     if (card.quote) summary.quote = card.quote.slice(0, 100);
     return summary;
@@ -80,7 +87,7 @@ export function inspectTrajectory(trajectory: Trajectory, options: CanvasOptions
   const root = cards[0];
   return {
     rootTrajectoryId: root?.trajectoryId ?? trajectory.trajectory_id ?? trajectory.session_id ?? "root",
-    rootTitle: root ? (cardTitle(root) ?? "") : "",
+    rootTitle: root ? (nodeTitle(root) ?? "") : "",
     cardCount: cards.length,
     edgeCount: Math.max(0, cards.length - 1),
     sessionCardCount,
@@ -91,7 +98,12 @@ export function inspectTrajectory(trajectory: Trajectory, options: CanvasOptions
   };
 }
 
-function collectCardWarnings(card: Card, cardIndex: number, timeZone: string, warnings: InspectWarning[]): void {
+function collectCardWarnings(
+  card: TrajectoryNode,
+  cardIndex: number,
+  timeZone: string,
+  warnings: InspectWarning[],
+): void {
   let prevWasVisibleAgent = false;
   let prevStepHadTool = false;
 

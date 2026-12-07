@@ -4,25 +4,24 @@ import {
   escapeMarkdownLinkLabel,
   formatSessionLabel,
   formatTurnTimestamp,
+  quoteBlock,
 } from "../../../commons/trajectory/format.js";
-import { buildCardTree, edgeId, preorder, type Card } from "./layout.js";
+import { buildTrajectoryTree, preorder, shortHash, type TrajectoryNode } from "../../../commons/trajectory/tree.js";
 import { validateCanvas, type CanvasFile, type CanvasOptions, type CanvasTextNode } from "./types.js";
-
-export { formatTurnTimestamp };
 
 /**
  * Lay the trajectory out from left to right. Each branch level moves down by `depthStep`.
  * User turns use `userStyle`. Tool calls and thinking are omitted unless the options ask for them.
  */
 export function trajectoryToCanvas(trajectory: Trajectory, options: CanvasOptions): CanvasFile {
-  const cards = preorder(buildCardTree(trajectory, options));
+  const cards = preorder(buildTrajectoryTree(trajectory, options));
   const canvas: CanvasFile = {
     nodes: cards.map((card, index) => renderNode(card, index, options)),
     edges: cards.flatMap((card) => {
       if (!card.parent) return [];
       return [
         {
-          id: edgeId(card.parent.id, card.id),
+          id: shortHash(`edge|${card.parent.id}|${card.id}`),
           fromNode: card.parent.id,
           fromSide: "top" as const,
           toNode: card.id,
@@ -36,7 +35,7 @@ export function trajectoryToCanvas(trajectory: Trajectory, options: CanvasOption
   return canvas;
 }
 
-function renderNode(card: Card, index: number, options: CanvasOptions): CanvasTextNode {
+function renderNode(card: TrajectoryNode, index: number, options: CanvasOptions): CanvasTextNode {
   const node: CanvasTextNode = {
     id: card.id,
     type: "text",
@@ -50,7 +49,7 @@ function renderNode(card: Card, index: number, options: CanvasOptions): CanvasTe
   return node;
 }
 
-function renderCard(card: Card, options: CanvasOptions): string {
+function renderCard(card: TrajectoryNode, options: CanvasOptions): string {
   const blocks: string[] = [];
   const header = renderHeader(card, options);
   if (header) blocks.push(header);
@@ -67,7 +66,7 @@ function renderCard(card: Card, options: CanvasOptions): string {
  * falling back to `Session <first-8-chars>` when untitled and escaping brackets in the label.
  * Otherwise the title is bold. A branch card has no header.
  */
-function renderHeader(card: Card, options: CanvasOptions): string | undefined {
+function renderHeader(card: TrajectoryNode, options: CanvasOptions): string | undefined {
   const sessionLabel = formatSessionLabel(card, options.deeplinks);
   if (!sessionLabel) return undefined;
   if (sessionLabel.href) {
@@ -133,13 +132,4 @@ function renderTools(calls: ToolCall[], results: ObservationResult[]): string {
 function renderMessage(message: string | ContentPart[]): string {
   if (typeof message === "string") return message;
   return message.map((part) => (part.type === "text" ? part.text : `[${part.type}](${part.source.path})`)).join("");
-}
-
-function quoteBlock(text: string): string {
-  const trimmed = text.replace(/^\n+|\n+$/g, "");
-  if (!trimmed) return "";
-  return trimmed
-    .split("\n")
-    .map((line) => (line.trim() ? `> ${line}` : ">"))
-    .join("\n");
 }

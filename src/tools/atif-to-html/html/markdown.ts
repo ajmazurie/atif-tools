@@ -1,6 +1,10 @@
-const CURSOR_CONTENT_AT_START_RE = /^<cursor-content\b([^>]*)>(?:<\/cursor-content>)?/i;
-const VISUALIZATION_KIND_RE = /\bkind="visualization"/i;
-const VISUALIZATION_SRC_RE = /\bsrc="([^"]+)"/i;
+import {
+  basenameOf,
+  CURSOR_CONTENT_AT_START_RE,
+  extractVisualizationSrc,
+  scanInlineCodeSpan,
+} from "../../../commons/trajectory/format.js";
+
 const ALLOWED_SCHEMES = new Set(["http:", "https:", "mailto:", "cursor:"]);
 const RELATIVE_URL_BASE = "https://atif.invalid/base/";
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([^\n]*)$/;
@@ -15,6 +19,7 @@ export interface MarkdownHtmlOptions {
   rebasePath?: (rawPath: string) => string;
 }
 
+/** Escape `&`, `<`, `>`, `"`, and `'` for safe HTML text and quoted attribute contexts. */
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -267,7 +272,7 @@ function renderInline(raw: string, options: MarkdownHtmlOptions, inLink: boolean
 
     // 1. Inline code span
     if (ch === "`") {
-      const span = scanCodeSpan(raw, i);
+      const span = scanInlineCodeSpan(raw, i);
       if (span) {
         flushText();
         out += `<code>${escapeHtml(span.content)}</code>`;
@@ -282,23 +287,19 @@ function renderInline(raw: string, options: MarkdownHtmlOptions, inLink: boolean
     // 2. Cursor visualization tag
     if (ch === "<") {
       const vizMatch = CURSOR_CONTENT_AT_START_RE.exec(raw.slice(i));
-      if (vizMatch) {
-        const attrs = vizMatch[1] ?? "";
-        const srcMatch = VISUALIZATION_KIND_RE.test(attrs) ? VISUALIZATION_SRC_RE.exec(attrs) : null;
-        const rawSrc = srcMatch?.[1]?.trim();
-        if (rawSrc) {
-          flushText();
-          const rebased = options.rebasePath ? options.rebasePath(rawSrc) : rawSrc;
-          const label = basenameOf(rawSrc);
-          const safe = sanitizeUrl(rebased);
-          if (safe && !inLink) {
-            out += `<a class="viz-link" href="${escapeHtml(safe)}">Visualization: ${escapeHtml(label)}</a>`;
-          } else {
-            out += `<span class="viz-link">Visualization: ${escapeHtml(label)}</span>`;
-          }
-          i += vizMatch[0].length;
-          continue;
+      const rawSrc = vizMatch ? extractVisualizationSrc(vizMatch[1] ?? "") : undefined;
+      if (vizMatch && rawSrc) {
+        flushText();
+        const rebased = options.rebasePath ? options.rebasePath(rawSrc) : rawSrc;
+        const label = basenameOf(rawSrc);
+        const safe = sanitizeUrl(rebased);
+        if (safe && !inLink) {
+          out += `<a class="viz-link" href="${escapeHtml(safe)}">Visualization: ${escapeHtml(label)}</a>`;
+        } else {
+          out += `<span class="viz-link">Visualization: ${escapeHtml(label)}</span>`;
         }
+        i += vizMatch[0].length;
+        continue;
       }
       textBuf += "<";
       i += 1;
@@ -379,6 +380,11 @@ function matchEmphasis(input: string, start: number): { tag: string; inner: stri
   return undefined;
 }
 
+/**
+ * Scan from an emphasis delimiter (`**`, `__`, `~~`, `*`, or `_`) to its matching closer while
+ * skipping over inline code spans, images, and links so delimiters inside code or URLs do not
+ * prematurely close the span.
+ */
 function scanDelimited(
   input: string,
   start: number,
@@ -393,7 +399,7 @@ function scanDelimited(
   while (pos < input.length) {
     const ch = input[pos];
     if (ch === "`") {
-      const span = scanCodeSpan(input, pos);
+      const span = scanInlineCodeSpan(input, pos);
       if (span) {
         pos = span.nextIndex;
         continue;
@@ -436,28 +442,6 @@ function scanDelimited(
     pos += 1;
   }
 
-  return undefined;
-}
-
-function scanCodeSpan(input: string, start: number): { content: string; nextIndex: number } | undefined {
-  let ticks = 0;
-  while (start + ticks < input.length && input[start + ticks] === "`") ticks += 1;
-  const opener = "`".repeat(ticks);
-  let search = start + ticks;
-  while (search < input.length) {
-    const pos = input.indexOf(opener, search);
-    if (pos === -1) return undefined;
-    const before = pos > 0 ? input[pos - 1] : "";
-    const after = pos + ticks < input.length ? input[pos + ticks] : "";
-    if (before !== "`" && after !== "`") {
-      let content = input.slice(start + ticks, pos);
-      if (content.length >= 2 && content.startsWith(" ") && content.endsWith(" ") && content.trim().length > 0) {
-        content = content.slice(1, -1);
-      }
-      return { content, nextIndex: pos + ticks };
-    }
-    search = pos + 1;
-  }
   return undefined;
 }
 
@@ -529,12 +513,6 @@ function scanLinkOrImage(
     i += 1;
   }
   return undefined;
-}
-
-function basenameOf(path: string): string {
-  const cleaned = path.replace(/[\\/]+$/, "");
-  const parts = cleaned.split(/[\\/]/);
-  return parts[parts.length - 1] || path;
 }
 
 function escapeRegex(value: string): string {

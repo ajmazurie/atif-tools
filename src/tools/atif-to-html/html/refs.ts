@@ -1,5 +1,6 @@
 import { escapeHtml } from "./markdown.js";
 
+/** Child session or branch whose opening quote should be linked from a parent step. */
 export interface ChildQuoteRef {
   childId: string;
   label: string;
@@ -7,6 +8,7 @@ export interface ChildQuoteRef {
   firstTimestamp: string;
 }
 
+/** Rendered HTML for one parent step paired with its step id and timestamp for quote matching. */
 export interface StepHtmlEntry {
   stepId: number;
   timestamp?: string;
@@ -22,7 +24,6 @@ interface HtmlToken {
 interface NormChar {
   ch: string;
   tokenIndex: number;
-  rawStart: number;
   rawEnd: number;
 }
 
@@ -33,7 +34,7 @@ interface IndexedStep {
   chars: NormChar[];
 }
 
-interface BadgeSpec {
+interface TextBadge {
   offset: number;
   html: string;
 }
@@ -137,9 +138,9 @@ function indexStepHtml(entry: StepHtmlEntry): IndexedStep {
   const chars: NormChar[] = [];
   let lastWasSpace = true;
 
-  const pushSpace = (tokenIndex: number, rawStart: number, rawEnd: number): void => {
+  const pushSpace = (tokenIndex: number, rawEnd: number): void => {
     if (lastWasSpace) return;
-    chars.push({ ch: " ", tokenIndex, rawStart, rawEnd });
+    chars.push({ ch: " ", tokenIndex, rawEnd });
     lastWasSpace = true;
   };
 
@@ -147,7 +148,7 @@ function indexStepHtml(entry: StepHtmlEntry): IndexedStep {
     const token = tokens[tokenIndex];
     if (!token) continue;
     if (token.kind === "tag") {
-      if (BLOCK_TAG_RE.test(token.raw)) pushSpace(-1, 0, 0);
+      if (BLOCK_TAG_RE.test(token.raw)) pushSpace(-1, 0);
       continue;
     }
     const raw = token.raw;
@@ -165,9 +166,9 @@ function indexStepHtml(entry: StepHtmlEntry): IndexedStep {
         }
       }
       if (/\s/.test(decoded)) {
-        pushSpace(tokenIndex, i, end);
+        pushSpace(tokenIndex, end);
       } else {
-        chars.push({ ch: decoded.toLowerCase(), tokenIndex, rawStart: i, rawEnd: end });
+        chars.push({ ch: decoded.toLowerCase(), tokenIndex, rawEnd: end });
         lastWasSpace = false;
       }
       i = end;
@@ -184,7 +185,14 @@ function insertPillsInStepHtml(
   matches: Array<{ child: ChildQuoteRef; start: number; end: number }>,
 ): string {
   const ordered = [...matches].sort((a, b) => a.end - b.end || a.start - b.start);
-  const badgesByToken = new Map<number, BadgeSpec[]>();
+  const textBadgesByToken = new Map<number, TextBadge[]>();
+  const afterTagBadges = new Map<number, string[]>();
+
+  const pushAfterTag = (tokenIndex: number, html: string): void => {
+    const list = afterTagBadges.get(tokenIndex) ?? [];
+    list.push(html);
+    afterTagBadges.set(tokenIndex, list);
+  };
 
   for (const match of ordered) {
     const lastChar = findLastMappedChar(step.chars, match.start, match.end);
@@ -194,30 +202,27 @@ function insertPillsInStepHtml(
     const endToken = step.tokens[lastChar.tokenIndex];
 
     if (endToken && endToken.anchorDepth === 0) {
-      let targetIndex = lastChar.tokenIndex;
-      let targetOffset = lastChar.rawEnd;
-      if (targetOffset === endToken.raw.length) {
-        while (targetIndex + 1 < step.tokens.length) {
-          const nextTok = step.tokens[targetIndex + 1];
+      let tagIndex = lastChar.tokenIndex;
+      if (lastChar.rawEnd === endToken.raw.length) {
+        while (tagIndex + 1 < step.tokens.length) {
+          const nextTok = step.tokens[tagIndex + 1];
           if (nextTok && nextTok.kind === "tag" && CLOSE_INLINE_RE.test(nextTok.raw)) {
-            targetIndex += 1;
-            targetOffset = nextTok.raw.length;
+            tagIndex += 1;
           } else {
             break;
           }
         }
       }
-      const badges = badgesByToken.get(targetIndex) ?? [];
-      badges.push({ offset: targetOffset, html: badgeHtml });
-      badgesByToken.set(targetIndex, badges);
+      if (tagIndex > lastChar.tokenIndex) {
+        pushAfterTag(tagIndex, badgeHtml);
+      } else {
+        const list = textBadgesByToken.get(lastChar.tokenIndex) ?? [];
+        list.push({ offset: lastChar.rawEnd, html: badgeHtml });
+        textBadgesByToken.set(lastChar.tokenIndex, list);
+      }
     } else {
       const closeIndex = findClosingAnchorToken(step.tokens, lastChar.tokenIndex);
-      const closeToken = step.tokens[closeIndex];
-      if (closeToken) {
-        const badges = badgesByToken.get(closeIndex) ?? [];
-        badges.push({ offset: closeToken.raw.length, html: badgeHtml });
-        badgesByToken.set(closeIndex, badges);
-      }
+      if (step.tokens[closeIndex]) pushAfterTag(closeIndex, badgeHtml);
     }
   }
 
@@ -225,16 +230,18 @@ function insertPillsInStepHtml(
   for (let tokenIndex = 0; tokenIndex < step.tokens.length; tokenIndex += 1) {
     const token = step.tokens[tokenIndex];
     if (!token) continue;
-    const badges = (badgesByToken.get(tokenIndex) ?? []).sort((a, b) => a.offset - b.offset);
-    if (badges.length === 0) {
-      out += token.raw;
-      continue;
-    }
     if (token.kind === "tag") {
       out += token.raw;
-      for (const badge of badges) out += badge.html;
+      const after = afterTagBadges.get(tokenIndex);
+      if (after) out += after.join("");
       continue;
     }
+    const badges = textBadgesByToken.get(tokenIndex);
+    if (!badges || badges.length === 0) {
+      out += token.raw;
+      continue;
+    }
+    badges.sort((a, b) => a.offset - b.offset);
     let cursor = 0;
     for (const badge of badges) {
       if (badge.offset > cursor) {

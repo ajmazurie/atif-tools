@@ -1,11 +1,17 @@
 import type { ContentPart, ObservationResult, Step, ToolCall, Trajectory } from "../../../commons/atif/types.js";
 import {
+  basenameOf,
+  CURSOR_CONTENT_AT_START_RE,
   escapeMarkdownLinkLabel,
+  extractVisualizationSrc,
   formatMetricsSummary,
   formatSessionLabel,
   formatTurnTimestamp,
+  quoteBlock,
   rebaseMediaPath,
+  scanInlineCodeSpan,
   trimOuterBlankLines,
+  type DocumentOptions,
 } from "../../../commons/trajectory/format.js";
 import {
   atifToolsBag,
@@ -14,28 +20,21 @@ import {
   stepSelection,
   type TrajectoryNode,
 } from "../../../commons/trajectory/tree.js";
-import type { MarkdownOptions } from "./types.js";
 
-const CURSOR_CONTENT_TAG_RE = /<cursor-content\b([^>]*)>(?:<\/cursor-content>)?/gi;
-const VISUALIZATION_KIND_RE = /\bkind="visualization"/i;
-const VISUALIZATION_SRC_RE = /\bsrc="([^"]+)"/i;
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})/;
 
 /** Render a validated ATIF-v1.8 trajectory as tool-agnostic pure Markdown with no raw HTML tags. */
-export function trajectoryToMarkdown(trajectory: Trajectory, options: MarkdownOptions): string {
+export function trajectoryToMarkdown(trajectory: Trajectory, options: DocumentOptions): string {
   const root = buildTrajectoryTree(trajectory, options);
   const nodes = preorder(root);
   const sections = nodes.map((node, index) => renderNode(node, index === 0 ? trajectory : undefined, options));
   return `${sections.join("\n\n---\n\n")}\n`;
 }
 
-function renderNode(node: TrajectoryNode, rootTrajectory: Trajectory | undefined, options: MarkdownOptions): string {
+function renderNode(node: TrajectoryNode, rootTrajectory: Trajectory | undefined, options: DocumentOptions): string {
   const blocks: string[] = [];
   blocks.push(renderHeading(node, rootTrajectory !== undefined, options));
-  if (rootTrajectory) {
-    const metadata = renderRootMetadata(rootTrajectory);
-    if (metadata) blocks.push(metadata);
-  }
+  if (rootTrajectory) blocks.push(renderRootMetadata(rootTrajectory));
   if (node.quote) blocks.push(quoteBlock(node.quote));
   for (const step of node.steps) {
     const rendered = renderStep(step, node, options);
@@ -44,7 +43,7 @@ function renderNode(node: TrajectoryNode, rootTrajectory: Trajectory | undefined
   return blocks.join("\n\n");
 }
 
-function renderHeading(node: TrajectoryNode, isRoot: boolean, options: MarkdownOptions): string {
+function renderHeading(node: TrajectoryNode, isRoot: boolean, options: DocumentOptions): string {
   const hashes = "#".repeat(Math.min(node.depth + 1, 6));
   if (node.kind === "branch") {
     const stamp = formatTurnTimestamp(node.firstTimestamp, options.timeZone);
@@ -58,18 +57,17 @@ function renderHeading(node: TrajectoryNode, isRoot: boolean, options: MarkdownO
   return `${hashes} ${sessionLabel?.label ?? fallback}`;
 }
 
-function renderRootMetadata(trajectory: Trajectory): string | undefined {
-  const items: string[] = [];
-  items.push(`- Agent: ${trajectory.agent.name} ${trajectory.agent.version}`);
+function renderRootMetadata(trajectory: Trajectory): string {
+  const items: string[] = [`- Agent: ${trajectory.agent.name} ${trajectory.agent.version}`];
   if (trajectory.agent.model_name) items.push(`- Model: ${trajectory.agent.model_name}`);
   const workspace = atifToolsBag(trajectory.extra)?.["workspace"];
   if (typeof workspace === "string" && workspace.length > 0) items.push(`- Workspace: \`${workspace}\``);
   const metrics = formatMetricsSummary(trajectory.final_metrics);
   if (metrics) items.push(`- Metrics: ${metrics}`);
-  return items.length > 0 ? items.join("\n") : undefined;
+  return items.join("\n");
 }
 
-function renderStep(step: Step, node: TrajectoryNode, options: MarkdownOptions): string | undefined {
+function renderStep(step: Step, node: TrajectoryNode, options: DocumentOptions): string | undefined {
   if (step.source === "user") return renderUserStep(step, node, options);
   if (step.source === "system") return renderSystemStep(step, options);
 
@@ -86,7 +84,7 @@ function renderStep(step: Step, node: TrajectoryNode, options: MarkdownOptions):
   return parts.length > 0 ? parts.join("\n\n") : undefined;
 }
 
-function renderUserStep(step: Step, node: TrajectoryNode, options: MarkdownOptions): string {
+function renderUserStep(step: Step, node: TrajectoryNode, options: DocumentOptions): string {
   const parts: string[] = [];
   const selection = stepSelection(step);
   if (selection && step.step_id !== node.quoteStepId) {
@@ -100,7 +98,7 @@ function renderUserStep(step: Step, node: TrajectoryNode, options: MarkdownOptio
   return parts.join("\n\n");
 }
 
-function renderSystemStep(step: Step, options: MarkdownOptions): string | undefined {
+function renderSystemStep(step: Step, options: DocumentOptions): string | undefined {
   const bodyText = renderMessage(step.message, options).trim();
   if (!bodyText) return undefined;
   const stamp = formatTurnTimestamp(step.timestamp, options.timeZone);
@@ -108,7 +106,7 @@ function renderSystemStep(step: Step, options: MarkdownOptions): string | undefi
   return `${header}\n${quoteBlock(bodyText)}`;
 }
 
-function renderToolsAndObservations(calls: ToolCall[], results: ObservationResult[], options: MarkdownOptions): string {
+function renderToolsAndObservations(calls: ToolCall[], results: ObservationResult[], options: DocumentOptions): string {
   const knownCallIds = new Set(calls.map((call) => call.tool_call_id));
   const byCallId = new Map<string, ObservationResult[]>();
   const detached: ObservationResult[] = [];
@@ -144,7 +142,7 @@ function renderToolsAndObservations(calls: ToolCall[], results: ObservationResul
 
 function renderObservation(
   content: string | ContentPart[] | null | undefined,
-  options: MarkdownOptions,
+  options: DocumentOptions,
 ): string | undefined {
   if (content === undefined || content === null) return undefined;
   if (typeof content === "string") {
@@ -169,7 +167,7 @@ function renderObservation(
   return blocks.length > 0 ? blocks.join("\n\n") : undefined;
 }
 
-function renderMessage(message: string | ContentPart[], options: MarkdownOptions): string {
+function renderMessage(message: string | ContentPart[], options: DocumentOptions): string {
   if (typeof message === "string") return rewriteVisualizations(message, options);
   return message
     .map((part) => {
@@ -179,7 +177,7 @@ function renderMessage(message: string | ContentPart[], options: MarkdownOptions
     .join("");
 }
 
-function renderMediaPart(part: Exclude<ContentPart, { type: "text" }>, options: MarkdownOptions): string {
+function renderMediaPart(part: Exclude<ContentPart, { type: "text" }>, options: DocumentOptions): string {
   const rebased = rebaseMediaPath(part.source.path, options.mediaBaseDir, options.outputBaseDir);
   const dest = formatMarkdownDestination(rebased);
   return part.type === "image" ? `![image](${dest})` : `[audio](${dest})`;
@@ -189,7 +187,7 @@ function renderMediaPart(part: Exclude<ContentPart, { type: "text" }>, options: 
  * Convert Cursor `<cursor-content kind="visualization" src="...">` tags outside fenced
  * and inline code spans into standard pure Markdown links.
  */
-function rewriteVisualizations(text: string, options: MarkdownOptions): string {
+function rewriteVisualizations(text: string, options: DocumentOptions): string {
   if (!text.includes("<cursor-content")) return text;
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const out: string[] = [];
@@ -219,45 +217,28 @@ function rewriteVisualizations(text: string, options: MarkdownOptions): string {
   return out.join("\n");
 }
 
-function rewriteInlineVisualizations(line: string, options: MarkdownOptions): string {
+function rewriteInlineVisualizations(line: string, options: DocumentOptions): string {
   if (!line.includes("<cursor-content")) return line;
   let out = "";
   let i = 0;
   while (i < line.length) {
     if (line[i] === "`") {
-      let ticks = 0;
-      while (i + ticks < line.length && line[i + ticks] === "`") ticks += 1;
-      const opener = "`".repeat(ticks);
-      let search = i + ticks;
-      let found = -1;
-      while (search < line.length) {
-        const pos = line.indexOf(opener, search);
-        if (pos === -1) break;
-        const before = pos > 0 ? line[pos - 1] : "";
-        const after = pos + ticks < line.length ? line[pos + ticks] : "";
-        if (before !== "`" && after !== "`") {
-          found = pos;
-          break;
-        }
-        search = pos + 1;
-      }
-      if (found !== -1) {
-        out += line.slice(i, found + ticks);
-        i = found + ticks;
+      const span = scanInlineCodeSpan(line, i);
+      if (span) {
+        out += line.slice(i, span.nextIndex);
+        i = span.nextIndex;
         continue;
       }
-      out += opener;
-      i += ticks;
+      while (i < line.length && line[i] === "`") {
+        out += "`";
+        i += 1;
+      }
       continue;
     }
-    const rest = line.slice(i);
-    CURSOR_CONTENT_TAG_RE.lastIndex = 0;
-    const match = CURSOR_CONTENT_TAG_RE.exec(rest);
-    if (match && match.index === 0) {
-      const attrs = match[1] ?? "";
-      const srcMatch = VISUALIZATION_KIND_RE.test(attrs) ? VISUALIZATION_SRC_RE.exec(attrs) : null;
-      const rawSrc = srcMatch?.[1]?.trim();
-      if (rawSrc) {
+    if (line[i] === "<") {
+      const match = CURSOR_CONTENT_AT_START_RE.exec(line.slice(i));
+      const rawSrc = match ? extractVisualizationSrc(match[1] ?? "") : undefined;
+      if (match && rawSrc) {
         const rebased = rebaseMediaPath(rawSrc, options.mediaBaseDir, options.outputBaseDir);
         const label = escapeMarkdownLinkLabel(`Visualization: ${basenameOf(rawSrc)}`);
         out += `[${label}](${formatMarkdownDestination(rebased)})`;
@@ -277,21 +258,6 @@ function formatMarkdownDestination(dest: string): string {
     return `<${escaped}>`;
   }
   return dest;
-}
-
-function basenameOf(path: string): string {
-  const cleaned = path.replace(/[\\/]+$/, "");
-  const parts = cleaned.split(/[\\/]/);
-  return parts[parts.length - 1] || path;
-}
-
-function quoteBlock(text: string): string {
-  const trimmed = text.replace(/^\n+|\n+$/g, "");
-  if (!trimmed) return "";
-  return trimmed
-    .split("\n")
-    .map((line) => (line.trim() ? `> ${line}` : ">"))
-    .join("\n");
 }
 
 function fencedBlock(content: string, language = ""): string {

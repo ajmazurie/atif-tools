@@ -2,7 +2,7 @@
 import { parseArgs } from "node:util";
 
 import { ToolError } from "../../commons/errors.js";
-import { defaultIo, isDirectRun, readAtifInput, writeJson, type Io } from "../../commons/io.js";
+import { defaultIo, isDirectRun, readAtifInput, runCli, stringOption, writeJson, type Io } from "../../commons/io.js";
 import { parseTimeZone } from "../../commons/trajectory/format.js";
 import { inspectTrajectory } from "./canvas/inspect.js";
 import { trajectoryToCanvas } from "./canvas/render.js";
@@ -29,18 +29,7 @@ branch card unless --no-branches is set. Title deeplinks are on unless
 `;
 
 export function main(argv: string[], io: Io = defaultIo()): number {
-  try {
-    run(argv, io);
-    return 0;
-  } catch (error) {
-    if (error instanceof ToolError) {
-      io.stderr(`error: ${error.message}\n`);
-      return error.exitCode;
-    }
-    const message = error instanceof Error ? error.message : String(error);
-    io.stderr(`error: ${message}\n`);
-    return 1;
-  }
+  return runCli(() => run(argv, io), io);
 }
 
 function run(argv: string[], io: Io): void {
@@ -105,10 +94,6 @@ function parse(argv: string[]): { values: Record<string, string | boolean | unde
   } catch (error) {
     throw new ToolError(1, error instanceof Error ? error.message : String(error));
   }
-}
-
-function stringOption(value: string | boolean | undefined): string | undefined {
-  return typeof value === "string" ? value : undefined;
 }
 
 function parsePx(name: string, raw: string | undefined, fallback: number, allowZero: boolean): number {

@@ -11,6 +11,7 @@ import type {
 } from "../../../commons/atif/types.js";
 import { isPlainObject } from "../../../commons/atif/validate.js";
 import { ToolError } from "../../../commons/errors.js";
+import { CURSOR_CONTENT_TAG_RE, extractVisualizationSrc } from "../../../commons/trajectory/format.js";
 import {
   headerBubbleOrder,
   loadBubbles,
@@ -25,9 +26,6 @@ const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const SYSTEM_BLOCK_SOURCE = String.raw`<(?:timestamp|system_reminder|system_notification|attached_files|side_chat_boundary|user_info|open_and_recently_viewed_files|git_status)\b[^>]*>.*?<\/(?:timestamp|system_reminder|system_notification|attached_files|side_chat_boundary|user_info|open_and_recently_viewed_files|git_status)>`;
 const CHAT_SELECTION_RE = /^```chat_selection\nagent_id:\s*([0-9a-f-]+)\nselected_text:\n(.*?)\n```\s*/is;
-const CURSOR_CONTENT_TAG_RE = /<cursor-content\b([^>]*)>(?:<\/cursor-content>)?/gi;
-const VISUALIZATION_KIND_RE = /\bkind="visualization"/i;
-const VISUALIZATION_SRC_RE = /\bsrc="([^"]+)"/i;
 
 /**
  * Controls one tree walk or export.
@@ -404,10 +402,8 @@ function extractVisualizations(text: string): string[] {
   CURSOR_CONTENT_TAG_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = CURSOR_CONTENT_TAG_RE.exec(text)) !== null) {
-    const attrs = match[1] ?? "";
-    if (!VISUALIZATION_KIND_RE.test(attrs)) continue;
-    const srcMatch = VISUALIZATION_SRC_RE.exec(attrs);
-    if (srcMatch?.[1]) sources.push(srcMatch[1]);
+    const src = extractVisualizationSrc(match[1] ?? "");
+    if (src) sources.push(src);
   }
   return sources;
 }

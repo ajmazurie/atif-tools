@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import { validateTrajectory } from "../src/commons/atif/validate.js";
 import type { JsonObject, Trajectory } from "../src/commons/atif/types.js";
 import { isDirectRun, type Io } from "../src/commons/io.js";
+import { sessionNodeId } from "../src/commons/trajectory/tree.js";
 import { inspectTrajectory } from "../src/tools/atif-to-canvas/canvas/inspect.js";
-import { cardIdForSession } from "../src/tools/atif-to-canvas/canvas/layout.js";
 import { trajectoryToCanvas } from "../src/tools/atif-to-canvas/canvas/render.js";
 import { validateCanvas, type CanvasOptions } from "../src/tools/atif-to-canvas/canvas/types.js";
 import { main as canvasMain } from "../src/tools/atif-to-canvas/atif-to-canvas.js";
@@ -482,10 +482,7 @@ describe("atif-to-canvas", () => {
     };
     const canvas = trajectoryToCanvas(foreign, CANVAS);
     expect(validateCanvas(canvas)).toEqual([]);
-    expect(canvas.nodes.map((node) => node.id)).toEqual([
-      cardIdForSession("root-traj"),
-      cardIdForSession("child-traj"),
-    ]);
+    expect(canvas.nodes.map((node) => node.id)).toEqual([sessionNodeId("root-traj"), sessionNodeId("child-traj")]);
     expect(canvas.nodes.map((node) => [node.x, node.y])).toEqual([
       [0, 0],
       [860, 260],
@@ -493,9 +490,9 @@ describe("atif-to-canvas", () => {
     expect(canvas.edges).toEqual([
       {
         id: canvas.edges[0]?.id,
-        fromNode: cardIdForSession("root-traj"),
+        fromNode: sessionNodeId("root-traj"),
         fromSide: "top",
-        toNode: cardIdForSession("child-traj"),
+        toNode: sessionNodeId("child-traj"),
         toSide: "top",
       },
     ]);
