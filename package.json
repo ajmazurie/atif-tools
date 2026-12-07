@@ -10,10 +10,12 @@
   "packageManager": "pnpm@11.9.0",
   "bin": {
     "cursor-to-atif": "./dist/tools/cursor-to-atif/cursor-to-atif.js",
-    "atif-to-canvas": "./dist/tools/atif-to-canvas/atif-to-canvas.js"
+    "atif-to-canvas": "./dist/tools/atif-to-canvas/atif-to-canvas.js",
+    "atif-to-md": "./dist/tools/atif-to-md/atif-to-md.js",
+    "atif-to-html": "./dist/tools/atif-to-html/atif-to-html.js"
   },
   "scripts": {
-    "build": "tsc --project tsconfig.json && chmod +x dist/tools/cursor-to-atif/cursor-to-atif.js dist/tools/atif-to-canvas/atif-to-canvas.js",
+    "build": "tsc --project tsconfig.json && chmod +x dist/tools/cursor-to-atif/cursor-to-atif.js dist/tools/atif-to-canvas/atif-to-canvas.js dist/tools/atif-to-md/atif-to-md.js dist/tools/atif-to-html/atif-to-html.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",

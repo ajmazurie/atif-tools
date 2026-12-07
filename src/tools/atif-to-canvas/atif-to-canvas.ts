@@ -1,11 +1,9 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import type { Trajectory } from "../../commons/atif/types.js";
-import { validateTrajectory } from "../../commons/atif/validate.js";
 import { ToolError } from "../../commons/errors.js";
-import { defaultIo, isDirectRun, writeJson, type Io } from "../../commons/io.js";
+import { defaultIo, isDirectRun, readAtifInput, writeJson, type Io } from "../../commons/io.js";
+import { parseTimeZone } from "../../commons/trajectory/format.js";
 import { inspectTrajectory } from "./canvas/inspect.js";
 import { trajectoryToCanvas } from "./canvas/render.js";
 import { DEFAULT_CANVAS_OPTIONS, type CanvasOptions } from "./canvas/types.js";
@@ -52,23 +50,14 @@ function run(argv: string[], io: Io): void {
     return;
   }
   if (positionals.length > 1) throw new ToolError(1, "atif-to-canvas accepts one input path\n\n" + HELP);
-  const text = readInput(positionals[0], io);
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text) as unknown;
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new ToolError(1, `invalid JSON: ${detail}`);
-  }
-  const errors = validateTrajectory(parsed);
-  if (errors.length > 0) throw new ToolError(4, errors.join("\n"));
+  const trajectory = readAtifInput(positionals[0], io, HELP);
   const options = canvasOptions(values);
   if (values["inspect"] === true) {
-    const summary = inspectTrajectory(parsed as Trajectory, options);
+    const summary = inspectTrajectory(trajectory, options);
     writeJson(io, summary, values["compact"] === true, stringOption(values["output"]));
     return;
   }
-  const canvas = trajectoryToCanvas(parsed as Trajectory, options);
+  const canvas = trajectoryToCanvas(trajectory, options);
   writeJson(io, canvas, values["compact"] === true, stringOption(values["output"]));
 }
 
@@ -81,23 +70,12 @@ function canvasOptions(values: Record<string, string | boolean | undefined>): Ca
     height: parsePx("height", stringOption(values["height"]), DEFAULT_CANVAS_OPTIONS.height, false),
     ...(color ? { color } : {}),
     userStyle: parseUserStyle(stringOption(values["user-style"])),
-    timeZone: parseTimeZone(stringOption(values["timezone"])),
+    timeZone: parseTimeZone(stringOption(values["timezone"]), DEFAULT_CANVAS_OPTIONS.timeZone),
     includeTools: values["include-tools"] === true,
     includeThinking: values["include-thinking"] === true,
     branches: values["no-branches"] !== true,
     deeplinks: values["no-deeplinks"] !== true,
   };
-}
-
-function readInput(positional: string | undefined, io: Io): string {
-  if (positional === undefined || positional === "-") {
-    if (positional === undefined && io.isTTY) {
-      throw new ToolError(1, "pass an ATIF JSON file, or - to read stdin\n\n" + HELP);
-    }
-    return io.stdin();
-  }
-  if (!existsSync(positional)) throw new ToolError(1, `input not found: ${positional}`);
-  return readFileSync(positional, "utf8");
 }
 
 function parse(argv: string[]): { values: Record<string, string | boolean | undefined>; positionals: string[] } {
@@ -156,16 +134,6 @@ function parseUserStyle(raw: string | undefined): CanvasOptions["userStyle"] {
   if (raw === undefined) return "callout";
   if (raw === "callout" || raw === "heading" || raw === "blockquote") return raw;
   throw new ToolError(1, "--user-style must be callout, heading, or blockquote");
-}
-
-function parseTimeZone(raw: string | undefined): string {
-  const zone = raw ?? DEFAULT_CANVAS_OPTIONS.timeZone;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: zone }).format(0);
-  } catch {
-    throw new ToolError(1, `--timezone is not a valid IANA timezone: ${zone}`);
-  }
-  return zone;
 }
 
 // Set exitCode rather than calling process.exit() so Node drains piped stdout beyond the 64 KiB pipe buffer.

@@ -2,7 +2,7 @@
 
 This repository contains tools to convert agent harness sessions into the [Agent Trajectory Interchange Format (ATIF)](https://docs.harborframework.com/agents/atif), then convert ATIF-formatted payloads to downstream formats. The supported version is [ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md).
 
-For now the supported producer is Cursor (`cursor-to-atif`) and the supported export target is [JSON Canvas](https://jsoncanvas.org/) 1.0 (`atif-to-canvas`). JSON Canvas is a format used by [Obsidian](https://obsidian.md) and other knowledge management tools. The files follow the [JSON Canvas 1.0 specification](https://jsoncanvas.org/spec/1.0/).
+For now the supported producer is Cursor (`cursor-to-atif`) and the supported export targets are [JSON Canvas](https://jsoncanvas.org/) 1.0 (`atif-to-canvas`), pure Markdown (`atif-to-md`), and self-contained HTML (`atif-to-html`). JSON Canvas is a format used by [Obsidian](https://obsidian.md) and other knowledge management tools. The files follow the [JSON Canvas 1.0 specification](https://jsoncanvas.org/spec/1.0/).
 
 The package is private. Run it from a checkout. It needs Node.js 24 or newer, because it uses the built-in `node:sqlite` module. The repository pins pnpm 11.9.0.
 
@@ -13,7 +13,7 @@ pnpm install
 pnpm build
 ```
 
-The build writes `dist/tools/cursor-to-atif/cursor-to-atif.js` and `dist/tools/atif-to-canvas/atif-to-canvas.js`. Both commands accept `--help`.
+The build writes `dist/tools/cursor-to-atif/cursor-to-atif.js`, `dist/tools/atif-to-canvas/atif-to-canvas.js`, `dist/tools/atif-to-md/atif-to-md.js`, and `dist/tools/atif-to-html/atif-to-html.js`. Every command accepts `--help`.
 
 ```sh
 pnpm test
@@ -85,6 +85,30 @@ A session title becomes a Markdown link to `extra.atif_tools.deeplink` when deep
 `--inspect` emits a JSON summary of the card tree, per-card `stepIds`, and structural warnings (`consecutive_agent_steps` and `embedded_visualization`) instead of writing a canvas.
 
 `--compact` writes the output as one line.
+
+## Render Markdown
+
+`atif-to-md` reads one validated ATIF-v1.8 document from a file or stdin and writes a single tool-agnostic pure Markdown document to stdout or `-o`. It emits no raw HTML tags, no YAML frontmatter, no viewer-specific callout syntax, and no internal anchor links.
+
+```sh
+node dist/tools/atif-to-md/atif-to-md.js session.json -o session.md
+node dist/tools/cursor-to-atif/cursor-to-atif.js export 00000000-0000-0000-0000-000000000000 \
+  | node dist/tools/atif-to-md/atif-to-md.js - --timezone UTC -o session.md
+```
+
+Headings mirror the conversation tree (root session at level 1, branches and subagents nested up to level 6) and are separated by `---` horizontal rules. User and system turns render as standard blockquotes. Embedded Cursor visualization tags outside code blocks become standard Markdown links, and relative media paths are rebased from the input file directory to the output file directory (or the current working directory for stdin/stdout). Tool calls and thinking are omitted unless you pass `--include-tools` or `--include-thinking`. Selection branching, subagent attachment, `--timezone`, `--no-branches`, and `--no-deeplinks` match `atif-to-canvas`.
+
+## Render HTML
+
+`atif-to-html` reads one validated ATIF-v1.8 document from a file or stdin and writes a single HTML5 file with inline CSS and minimal inline JavaScript. Documents without Mermaid code fences load no external stylesheets, scripts, or frameworks; when a document contains a `mermaid` fenced block, it includes a deferred Mermaid script from jsDelivr that renders diagrams in the browser and falls back to the raw code block when offline. Referenced local images, audio, and visualizations remain external links, rebased from the input file directory to the output file directory (or the current working directory for stdin/stdout).
+
+```sh
+node dist/tools/atif-to-html/atif-to-html.js session.json -o session.html
+node dist/tools/cursor-to-atif/cursor-to-atif.js export 00000000-0000-0000-0000-000000000000 \
+  | node dist/tools/atif-to-html/atif-to-html.js - --timezone UTC -o session.html
+```
+
+Branched or multi-subagent sessions include a sticky navigation tree sidebar; single-node sessions omit it. Thinking and tool calls use native `<details>` elements when `--include-thinking` or `--include-tools` is set, so reading, navigation, and collapsing work even without JavaScript. `--timezone`, `--no-branches`, and `--no-deeplinks` match `atif-to-canvas`.
 
 ## Exit codes
 

@@ -1,7 +1,14 @@
 import type { ContentPart, ObservationResult, Step, ToolCall, Trajectory } from "../../../commons/atif/types.js";
 import { ToolError } from "../../../commons/errors.js";
-import { buildCardTree, cardTitle, edgeId, preorder, type Card } from "./layout.js";
+import {
+  escapeMarkdownLinkLabel,
+  formatSessionLabel,
+  formatTurnTimestamp,
+} from "../../../commons/trajectory/format.js";
+import { buildCardTree, edgeId, preorder, type Card } from "./layout.js";
 import { validateCanvas, type CanvasFile, type CanvasOptions, type CanvasTextNode } from "./types.js";
+
+export { formatTurnTimestamp };
 
 /**
  * Lay the trajectory out from left to right. Each branch level moves down by `depthStep`.
@@ -27,34 +34,6 @@ export function trajectoryToCanvas(trajectory: Trajectory, options: CanvasOption
   const errors = validateCanvas(canvas);
   if (errors.length > 0) throw new ToolError(4, errors.join("\n"));
   return canvas;
-}
-
-/** Format an ISO timestamp as `Jan 2, 3:04 PM` in `timeZone`. An invalid time or zone yields an empty string. */
-export function formatTurnTimestamp(iso: string | undefined, timeZone: string): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  let parts: Intl.DateTimeFormatPart[];
-  try {
-    parts = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      hour12: true,
-    }).formatToParts(date);
-  } catch {
-    return "";
-  }
-  const get = (type: Intl.DateTimeFormatPartTypes): string => parts.find((part) => part.type === type)?.value ?? "";
-  const month = get("month");
-  const day = get("day");
-  const hour = get("hour");
-  const minute = get("minute");
-  const period = get("dayPeriod").toUpperCase();
-  if (!month || !day || !hour || !minute || !period) return "";
-  return `${month} ${day}, ${hour}:${minute} ${period}`;
 }
 
 function renderNode(card: Card, index: number, options: CanvasOptions): CanvasTextNode {
@@ -89,13 +68,12 @@ function renderCard(card: Card, options: CanvasOptions): string {
  * Otherwise the title is bold. A branch card has no header.
  */
 function renderHeader(card: Card, options: CanvasOptions): string | undefined {
-  const label = cardTitle(card);
-  if (!label) return undefined;
-  if (options.deeplinks && card.deeplink) {
-    const escaped = label.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
-    return `[${escaped}](${card.deeplink})`;
+  const sessionLabel = formatSessionLabel(card, options.deeplinks);
+  if (!sessionLabel) return undefined;
+  if (sessionLabel.href) {
+    return `[${escapeMarkdownLinkLabel(sessionLabel.label)}](${sessionLabel.href})`;
   }
-  return `**${label}**`;
+  return `**${sessionLabel.label}**`;
 }
 
 function renderStep(step: Step, options: CanvasOptions): string | undefined {

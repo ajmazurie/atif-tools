@@ -991,6 +991,52 @@ describe("CLI pipe", () => {
       expect(canvas.nodes).toHaveLength(1);
       expect(canvas.nodes[0]?.text).toContain("Prompt 59:");
       expect(canvas.nodes[0]?.text).toContain("Answer 59:");
+
+      const runPipe = async (
+        exporterCli: string,
+        exporterArgs: string[],
+      ): Promise<{ cursorCode: number | null; exporterCode: number | null; out: string; err: string }> => {
+        const producer = spawn(process.execPath, [cursorCli, "export", ROOT_ID, "--db", largeDb], {
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        const consumer = spawn(process.execPath, [exporterCli, ...exporterArgs], {
+          stdio: ["pipe", "pipe", "pipe"],
+        });
+        producer.stdout.pipe(consumer.stdin);
+        const outChunks: Buffer[] = [];
+        const errChunksLocal: Buffer[] = [];
+        consumer.stdout.on("data", (chunk: Buffer) => outChunks.push(chunk));
+        producer.stderr.on("data", (chunk: Buffer) => errChunksLocal.push(chunk));
+        consumer.stderr.on("data", (chunk: Buffer) => errChunksLocal.push(chunk));
+        const [pCode, cCode] = await Promise.all([
+          new Promise<number | null>((resolveExit) => producer.on("close", resolveExit)),
+          new Promise<number | null>((resolveExit) => consumer.on("close", resolveExit)),
+        ]);
+        return {
+          cursorCode: pCode,
+          exporterCode: cCode,
+          out: Buffer.concat(outChunks).toString("utf8"),
+          err: Buffer.concat(errChunksLocal).toString("utf8"),
+        };
+      };
+
+      const mdPipe = await runPipe(join(outDir, "tools/atif-to-md/atif-to-md.js"), ["-", "--timezone", "UTC"]);
+      expect(mdPipe.err).toBe("");
+      expect(mdPipe.cursorCode).toBe(0);
+      expect(mdPipe.exporterCode).toBe(0);
+      expect(mdPipe.out.length).toBeGreaterThan(180_000);
+      expect(mdPipe.out).toMatch(/^# /);
+      expect(mdPipe.out).toContain("Prompt 59:");
+      expect(mdPipe.out).toContain("Answer 59:");
+
+      const htmlPipe = await runPipe(join(outDir, "tools/atif-to-html/atif-to-html.js"), ["-", "--timezone", "UTC"]);
+      expect(htmlPipe.err).toBe("");
+      expect(htmlPipe.cursorCode).toBe(0);
+      expect(htmlPipe.exporterCode).toBe(0);
+      expect(htmlPipe.out.length).toBeGreaterThan(180_000);
+      expect(htmlPipe.out.startsWith("<!doctype html>\n")).toBe(true);
+      expect(htmlPipe.out).toContain("Prompt 59:");
+      expect(htmlPipe.out).toContain("Answer 59:");
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }

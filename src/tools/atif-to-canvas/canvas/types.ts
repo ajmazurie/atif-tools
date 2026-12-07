@@ -1,3 +1,5 @@
+import { hostTimeZone } from "../../../commons/trajectory/format.js";
+
 const CANVAS_COLOR = /^(?:#[0-9A-Fa-f]{6}|[1-6])$/;
 
 export interface CanvasTextNode {
@@ -37,11 +39,6 @@ export interface CanvasOptions {
   includeThinking: boolean;
   branches: boolean;
   deeplinks: boolean;
-}
-
-/** Host zone, or UTC when the host does not name one. */
-function hostTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
 }
 
 /** Defaults for a caller that does not pass an override. */
