@@ -1,8 +1,8 @@
 # atif-tools
 
-This repository contains tools to convert Cursor agent sessions into the [Agent Trajectory Interchange Format (ATIF)](https://docs.harborframework.com/agents/atif), then convert ATIF-formatted payloads to other formats. The supported version is [ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md).
+This repository contains tools to convert agent harness sessions into the [Agent Trajectory Interchange Format (ATIF)](https://docs.harborframework.com/agents/atif), then convert ATIF-formatted payloads to downstream formats. The supported version is [ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md).
 
-For now the only export target is [JSON Canvas](https://jsoncanvas.org/) 1.0. JSON Canvas is a format used by [Obsidian](https://obsidian.md) and other knowledge management tools. The files follow the [JSON Canvas 1.0 specification](https://jsoncanvas.org/spec/1.0/).
+For now the supported producer is Cursor (`cursor-to-atif`) and the supported export target is [JSON Canvas](https://jsoncanvas.org/) 1.0 (`atif-to-canvas`). JSON Canvas is a format used by [Obsidian](https://obsidian.md) and other knowledge management tools. The files follow the [JSON Canvas 1.0 specification](https://jsoncanvas.org/spec/1.0/).
 
 The package is private. Run it from a checkout. It needs Node.js 24 or newer, because it uses the built-in `node:sqlite` module. The repository pins pnpm 11.9.0.
 
@@ -18,6 +18,7 @@ The build writes `dist/tools/cursor-to-atif/cursor-to-atif.js` and `dist/tools/a
 ```sh
 pnpm test
 pnpm typecheck
+pnpm format:check
 ```
 
 ## Read Cursor sessions
@@ -42,13 +43,22 @@ node dist/tools/cursor-to-atif/cursor-to-atif.js export 00000000-0000-0000-0000-
 
 `export` writes indented ATIF-v1.8 JSON to stdout, or to the file given by `-o`. `--compact` writes one line. Tools and thinking are included unless you pass `--no-tools` or `--no-thinking`. The document is checked against ATIF-v1.8 before it is written, unless you pass `--no-validate`.
 
-The root `session_id` is the composer you named. Each embedded subagent keeps that same session id, uses its own composer id as `trajectory_id`, and records its parent in `extra.cursor.parent_trajectory_id`. The agent name is `cursor`. The agent version comes from a local Cursor install at one of these paths, and is `unknown` when none of them has a version:
+The root `session_id` is the composer you named. Each embedded subagent keeps that same session id, uses its own composer id as `trajectory_id`, and records its parent in `extra.atif_tools.parent_trajectory_id`. Cursor-specific fields live under `extra.cursor`. The agent name is `cursor`. The agent version comes from a local Cursor install at one of these paths, and is `unknown` when none of them has a version:
 
 - `/Applications/Cursor.app/Contents/Resources/app/package.json`
 - `/usr/share/cursor/resources/app/package.json`
 - `/opt/cursor/resources/app/package.json`
 
-Cursor system blocks are removed from user text. A leading chat selection fence becomes `extra.cursor.selection` on that user step.
+Cursor system blocks are removed from user text. A leading chat selection fence becomes `extra.atif_tools.selection` on that user step. Embedded `<cursor-content kind="visualization" src="...">` tags stay verbatim in agent messages and have their `src` paths listed in `extra.atif_tools.visualizations`.
+
+## Shared ATIF extensions
+
+Any ATIF-v1.8 producer may populate producer-neutral metadata under `extra.atif_tools` while keeping harness-specific fields under its own `extra.<harness>` key:
+
+- Trajectory `extra.atif_tools`: `title`, `workspace`, `deeplink`, and `parent_trajectory_id`.
+- Step `extra.atif_tools`: `selection`, `preceded_by_tool`, and `visualizations`.
+
+All fields are optional. Documents without `extra.atif_tools` remain valid ATIF-v1.8 inputs.
 
 ## Render a canvas
 
@@ -60,7 +70,7 @@ node dist/tools/cursor-to-atif/cursor-to-atif.js export 00000000-0000-0000-0000-
   | node dist/tools/atif-to-canvas/atif-to-canvas.js - --timezone UTC -o session.canvas
 ```
 
-The canvas command omits tool text and thinking unless you pass `--include-tools` or `--include-thinking`. An export includes both unless you disabled them, so a pipe drops that text unless the canvas command asks for it again.
+The canvas command omits tool text and thinking unless you pass `--include-tools` or `--include-thinking`. An export includes both unless you disabled them, so a pipe drops that text unless the canvas command asks for it again. Subagents that have no renderable steps and no remaining children are omitted.
 
 Cards run left to right. Each deeper card moves down one row. Each edge connects the top side of a card to the top side of its parent. A node is 740 by 480 pixels, with a 120 pixel gap and a 260 pixel step between rows. `--width`, `--height`, and `--depth-step` must be positive integers. `--gap` may be zero.
 
@@ -68,20 +78,22 @@ The default color is `#cccccc`. `--color` also accepts a preset from `1` to `6`,
 
 User turns use a center note callout. `--user-style` accepts `callout`, `heading`, or `blockquote`. A timestamp uses the host timezone unless you pass `--timezone` with a name such as `America/Denver`.
 
-A user turn after the first that carries `extra.cursor.selection` starts a branch card. `--no-branches` keeps that turn on the session card. A subagent attaches to its parent's main card when that card contains the subagent's first user selection. Otherwise it attaches to the last branch card of that parent that contains the selection, or to the main card when none does. The comparison uses the first 120 characters of the selection after whitespace is collapsed and case is folded.
+A user turn after the first that carries `extra.atif_tools.selection` starts a branch card. `--no-branches` keeps that turn on the session card. A subagent attaches to its parent's main card when that card contains the subagent's first user selection. Otherwise it attaches to the last branch card of that parent that contains the selection, or to the main card when none does. The comparison uses the first 120 characters of the selection after whitespace is collapsed and case is folded.
 
-A session title becomes a Markdown link to `extra.cursor.deeplink` when deeplinks are on and the title contains neither `[` nor `]`. Otherwise the title is bold. `--no-deeplinks` leaves every title bold.
+A session title becomes a Markdown link to `extra.atif_tools.deeplink` when deeplinks are on, escaping `[` and `]` in the label and falling back to `Session <first-8-chars>` when an untitled session carries a deeplink. Otherwise the title is bold. `--no-deeplinks` leaves every title bold.
 
-`--compact` writes the canvas as one line.
+`--inspect` emits a JSON summary of the card tree, per-card `stepIds`, and structural warnings (`consecutive_agent_steps` and `embedded_visualization`) instead of writing a canvas.
+
+`--compact` writes the output as one line.
 
 ## Exit codes
 
-| Code | Meaning |
-| --- | --- |
-| 0 | The command finished. |
-| 1 | The arguments or the input could not be used. |
-| 2 | The database is missing or unreadable. |
-| 3 | The session is missing, or it has no steps to export. |
-| 4 | The ATIF document or the canvas failed validation. |
+| Code | Meaning                                               |
+| ---- | ----------------------------------------------------- |
+| 0    | The command finished.                                 |
+| 1    | The arguments or the input could not be used.         |
+| 2    | The database is missing or unreadable.                |
+| 3    | The session is missing, or it has no steps to export. |
+| 4    | The ATIF document or the canvas failed validation.    |
 
 Messages go to stderr.

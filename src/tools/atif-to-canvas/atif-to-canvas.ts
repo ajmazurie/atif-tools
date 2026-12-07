@@ -6,25 +6,28 @@ import type { Trajectory } from "../../commons/atif/types.js";
 import { validateTrajectory } from "../../commons/atif/validate.js";
 import { ToolError } from "../../commons/errors.js";
 import { defaultIo, isDirectRun, writeJson, type Io } from "../../commons/io.js";
+import { inspectTrajectory } from "./canvas/inspect.js";
 import { trajectoryToCanvas } from "./canvas/render.js";
 import { DEFAULT_CANVAS_OPTIONS, type CanvasOptions } from "./canvas/types.js";
 
 const HELP = `atif-to-canvas — render an ATIF-v1.8 trajectory as JSON Canvas 1.0
 
 Usage:
-  atif-to-canvas [<input.json> | -] [-o <path>] [--width <px>] [--gap <px>]
-                 [--depth-step <px>] [--height <px>] [--color <color>]
-                 [--user-style callout|heading|blockquote] [--timezone <iana>]
-                 [--include-tools] [--include-thinking] [--no-branches]
-                 [--no-deeplinks] [--compact]
+  atif-to-canvas [<input.json> | -] [-o <path>] [--inspect] [--width <px>]
+                 [--gap <px>] [--depth-step <px>] [--height <px>]
+                 [--color <color>] [--user-style callout|heading|blockquote]
+                 [--timezone <iana>] [--include-tools] [--include-thinking]
+                 [--no-branches] [--no-deeplinks] [--compact]
 
 Omit the input, or pass -, to read stdin. The default write target is stdout.
-Nodes default to 740 by 480, with a 120px gap and a 260px step between rows.
-The default color is #cccccc. Pass --color none to omit it. User turns default to
-the center note callout. The timezone defaults to the host zone, not to UTC.
-A user turn after the first that carries a Cursor selection starts a branch card
-unless --no-branches is set. Title deeplinks are on unless --no-deeplinks is set.
-Tool text and thinking are omitted unless requested. --compact writes one line.
+Pass --inspect to emit a JSON card-tree summary and structural warnings instead
+of a canvas file. Nodes default to 740 by 480, with a 120px gap and a 260px step
+between rows. The default color is #cccccc. Pass --color none to omit it. User
+turns default to the center note callout. The timezone defaults to the host zone,
+not to UTC. A user turn after the first that carries a quoted selection starts a
+branch card unless --no-branches is set. Title deeplinks are on unless
+--no-deeplinks is set. Tool text and thinking are omitted unless requested.
+--compact writes one line.
 `;
 
 export function main(argv: string[], io: Io = defaultIo()): number {
@@ -59,7 +62,13 @@ function run(argv: string[], io: Io): void {
   }
   const errors = validateTrajectory(parsed);
   if (errors.length > 0) throw new ToolError(4, errors.join("\n"));
-  const canvas = trajectoryToCanvas(parsed as Trajectory, canvasOptions(values));
+  const options = canvasOptions(values);
+  if (values["inspect"] === true) {
+    const summary = inspectTrajectory(parsed as Trajectory, options);
+    writeJson(io, summary, values["compact"] === true, stringOption(values["output"]));
+    return;
+  }
+  const canvas = trajectoryToCanvas(parsed as Trajectory, options);
   writeJson(io, canvas, values["compact"] === true, stringOption(values["output"]));
 }
 
@@ -100,6 +109,7 @@ function parse(argv: string[]): { values: Record<string, string | boolean | unde
       options: {
         help: { type: "boolean", short: "h" },
         output: { type: "string", short: "o" },
+        inspect: { type: "boolean" },
         width: { type: "string" },
         gap: { type: "string" },
         "depth-step": { type: "string" },
@@ -158,6 +168,7 @@ function parseTimeZone(raw: string | undefined): string {
   return zone;
 }
 
+// Set exitCode rather than calling process.exit() so Node drains piped stdout beyond the 64 KiB pipe buffer.
 if (isDirectRun(import.meta.url)) {
-  process.exit(main(process.argv.slice(2)));
+  process.exitCode = main(process.argv.slice(2));
 }

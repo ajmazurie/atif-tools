@@ -16,8 +16,9 @@ install: build
 	@mkdir -p $(libdir) $(bindir)
 	@rm -rf $(libdir)/dist
 	@cp -R dist $(libdir)/dist
-	printf '%s\n' '#!/bin/sh' 'exec node "$(libdir)/dist/tools/cursor-to-atif/cursor-to-atif.js" "$$@"' > $(bindir)/cursor-to-atif
-	printf '%s\n' '#!/bin/sh' 'exec node "$(libdir)/dist/tools/atif-to-canvas/atif-to-canvas.js" "$$@"' > $(bindir)/atif-to-canvas
+	@node_bin="$$(node -p 'process.execPath')"; \
+	printf '%s\n' '#!/bin/sh' "exec \"$$node_bin\" \"$(libdir)/dist/tools/cursor-to-atif/cursor-to-atif.js\" \"\$$@\"" > $(bindir)/cursor-to-atif; \
+	printf '%s\n' '#!/bin/sh' "exec \"$$node_bin\" \"$(libdir)/dist/tools/atif-to-canvas/atif-to-canvas.js\" \"\$$@\"" > $(bindir)/atif-to-canvas
 	@chmod +x $(bindir)/cursor-to-atif $(bindir)/atif-to-canvas
 
 .PHONY: test

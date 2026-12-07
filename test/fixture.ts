@@ -195,7 +195,10 @@ export function glassDb(): string {
       "```",
       "Please elaborate",
     ].join("\n");
-    insertKv(db, `composerData:${CHILD_ID}`, { fullConversationHeadersOnly: [], modelConfig: { modelName: "model-a" } });
+    insertKv(db, `composerData:${CHILD_ID}`, {
+      fullConversationHeadersOnly: [],
+      modelConfig: { modelName: "model-a" },
+    });
     insertKv(db, `bubbleId:${CHILD_ID}:child-user`, {
       type: 1,
       createdAt: "2026-01-01T00:01:00.000Z",

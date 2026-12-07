@@ -1,6 +1,6 @@
 import type { ContentPart, ObservationResult, Step, ToolCall, Trajectory } from "../../../commons/atif/types.js";
 import { ToolError } from "../../../commons/errors.js";
-import { buildCardTree, edgeId, preorder, type Card } from "./layout.js";
+import { buildCardTree, cardTitle, edgeId, preorder, type Card } from "./layout.js";
 import { validateCanvas, type CanvasFile, type CanvasOptions, type CanvasTextNode } from "./types.js";
 
 /**
@@ -30,7 +30,7 @@ export function trajectoryToCanvas(trajectory: Trajectory, options: CanvasOption
 }
 
 /** Format an ISO timestamp as `Jan 2, 3:04 PM` in `timeZone`. An invalid time or zone yields an empty string. */
-function formatTurnTimestamp(iso: string | undefined, timeZone: string): string {
+export function formatTurnTimestamp(iso: string | undefined, timeZone: string): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -84,15 +84,18 @@ function renderCard(card: Card, options: CanvasOptions): string {
 }
 
 /**
- * A session title is a Markdown link when deeplinks are on, a deeplink is present, and the title
- * contains neither `[` nor `]`. Otherwise the title is bold. A branch card has no header.
+ * A session title is a Markdown link when deeplinks are on and a deeplink is present,
+ * falling back to `Session <first-8-chars>` when untitled and escaping brackets in the label.
+ * Otherwise the title is bold. A branch card has no header.
  */
 function renderHeader(card: Card, options: CanvasOptions): string | undefined {
-  if (card.kind === "branch" || !card.title) return undefined;
-  if (options.deeplinks && card.deeplink && !card.title.includes("[") && !card.title.includes("]")) {
-    return `[${card.title}](${card.deeplink})`;
+  const label = cardTitle(card);
+  if (!label) return undefined;
+  if (options.deeplinks && card.deeplink) {
+    const escaped = label.replace(/\[/g, "\\[").replace(/\]/g, "\\]");
+    return `[${escaped}](${card.deeplink})`;
   }
-  return `**${card.title}**`;
+  return `**${label}**`;
 }
 
 function renderStep(step: Step, options: CanvasOptions): string | undefined {
@@ -119,8 +122,7 @@ function renderUser(step: Step, options: CanvasOptions): string {
     return prompt ? `${heading}\n\n${prompt}` : heading;
   }
   const headerLabel = stamp ? `**User** · ${stamp}` : "**User**";
-  const header =
-    options.userStyle === "blockquote" ? `> ${headerLabel}` : `> [!note|center] ${headerLabel}`;
+  const header = options.userStyle === "blockquote" ? `> ${headerLabel}` : `> [!note|center] ${headerLabel}`;
   const body = quoteBlock(prompt);
   return body ? `${header}\n${body}` : header;
 }
@@ -132,7 +134,13 @@ function renderTools(calls: ToolCall[], results: ObservationResult[]): string {
   }
   return calls
     .map((call) => {
-      const lines = [`**Tool** \`${call.function_name}\``, "", "```json", JSON.stringify(call.arguments, null, 2), "```"];
+      const lines = [
+        `**Tool** \`${call.function_name}\``,
+        "",
+        "```json",
+        JSON.stringify(call.arguments, null, 2),
+        "```",
+      ];
       const content = byId.get(call.tool_call_id)?.content;
       if (typeof content === "string" && content.trim()) lines.push("", content.trim());
       else if (Array.isArray(content)) {
@@ -146,9 +154,7 @@ function renderTools(calls: ToolCall[], results: ObservationResult[]): string {
 
 function renderMessage(message: string | ContentPart[]): string {
   if (typeof message === "string") return message;
-  return message
-    .map((part) => (part.type === "text" ? part.text : `[${part.type}](${part.source.path})`))
-    .join("");
+  return message.map((part) => (part.type === "text" ? part.text : `[${part.type}](${part.source.path})`)).join("");
 }
 
 function quoteBlock(text: string): string {

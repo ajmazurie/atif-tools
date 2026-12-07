@@ -33,12 +33,7 @@ const TOOL_CALL_KEYS = ["tool_call_id", "function_name", "arguments", "extra"] a
 
 const OBSERVATION_KEYS = ["results"] as const;
 
-const OBSERVATION_RESULT_KEYS = [
-  "source_call_id",
-  "content",
-  "subagent_trajectory_ref",
-  "extra",
-] as const;
+const OBSERVATION_RESULT_KEYS = ["source_call_id", "content", "subagent_trajectory_ref", "extra"] as const;
 
 const SUBAGENT_REF_KEYS = ["trajectory_id", "trajectory_path", "session_id", "extra"] as const;
 
@@ -62,13 +57,7 @@ const FINAL_METRICS_KEYS = [
   "extra",
 ] as const;
 
-const AGENT_ONLY_FIELDS = [
-  "model_name",
-  "reasoning_effort",
-  "reasoning_content",
-  "tool_calls",
-  "metrics",
-] as const;
+const AGENT_ONLY_FIELDS = ["model_name", "reasoning_effort", "reasoning_content", "tool_calls", "metrics"] as const;
 
 const IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 
@@ -163,7 +152,6 @@ function validateTrajectoryAt(value: unknown, path: string, errors: string[]): v
       });
     }
   }
-
 }
 
 function validateAgent(value: Record<string, unknown>, path: string, errors: string[]): void {
@@ -179,12 +167,7 @@ function validateAgent(value: Record<string, unknown>, path: string, errors: str
   }
 }
 
-function validateStep(
-  value: unknown,
-  path: string,
-  errors: string[],
-  expectedId: number,
-): void {
+function validateStep(value: unknown, path: string, errors: string[], expectedId: number): void {
   if (!isPlainObject(value)) {
     errors.push(`${path}: expected an object`);
     return;
@@ -273,12 +256,7 @@ function validateToolCalls(value: unknown, path: string, errors: string[]): void
   });
 }
 
-function validateObservation(
-  value: unknown,
-  path: string,
-  errors: string[],
-  knownCallIds: Set<string>,
-): void {
+function validateObservation(value: unknown, path: string, errors: string[], knownCallIds: Set<string>): void {
   if (!isPlainObject(value)) {
     errors.push(`${path}: expected an object`);
     return;
@@ -367,7 +345,12 @@ function validateFinalMetrics(value: unknown, path: string, errors: string[]): v
     return;
   }
   rejectUnknown(value, FINAL_METRICS_KEYS, path, errors);
-  for (const field of ["total_prompt_tokens", "total_completion_tokens", "total_cached_tokens", "total_steps"] as const) {
+  for (const field of [
+    "total_prompt_tokens",
+    "total_completion_tokens",
+    "total_cached_tokens",
+    "total_steps",
+  ] as const) {
     if (value[field] !== undefined && !isNonNegativeInteger(value[field])) {
       errors.push(`${path}.${field}: expected an integer >= 0`);
     }

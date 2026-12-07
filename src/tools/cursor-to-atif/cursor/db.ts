@@ -84,17 +84,15 @@ export function loadComposerIndex(db: DatabaseSync, targetId?: string): Map<stri
 
 export function loadComposerData(db: DatabaseSync, composerId: string): Record<string, unknown> | undefined {
   const row = db.prepare("SELECT value FROM cursorDiskKV WHERE key = ?").get(`composerData:${composerId}`) as
-    | { value?: unknown }
-    | undefined;
+    { value?: unknown } | undefined;
   const parsed = decodeJson(row?.value);
   return isPlainObject(parsed) ? parsed : undefined;
 }
 
 export function loadBubbles(db: DatabaseSync, composerId: string): BubbleRecord[] {
-  const rows = db.prepare("SELECT key, value FROM cursorDiskKV WHERE key >= ? AND key < ?").all(
-    `bubbleId:${composerId}:`,
-    `bubbleId:${composerId};`,
-  ) as Array<{ key?: unknown; value?: unknown }>;
+  const rows = db
+    .prepare("SELECT key, value FROM cursorDiskKV WHERE key >= ? AND key < ?")
+    .all(`bubbleId:${composerId}:`, `bubbleId:${composerId};`) as Array<{ key?: unknown; value?: unknown }>;
   const prefix = `bubbleId:${composerId}:`;
   const bubbles: BubbleRecord[] = [];
   for (const row of rows) {
@@ -230,8 +228,7 @@ function workspacePath(value: unknown): string | undefined {
 
 function tableExists(db: DatabaseSync, name: string): boolean {
   const row = db.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) as
-    | { present?: unknown }
-    | undefined;
+    { present?: unknown } | undefined;
   return row !== undefined;
 }
 

@@ -1,9 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type {
-  CursorStepExtra,
-  CursorToolCallExtra,
-  CursorTrajectoryExtra,
+  AtifToolsStepExtra,
+  AtifToolsTrajectoryExtra,
   JsonObject,
   ObservationResult,
   Step,
@@ -24,9 +23,11 @@ import {
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
-const SYSTEM_BLOCK_SOURCE =
-  String.raw`<(?:timestamp|system_reminder|system_notification|attached_files|side_chat_boundary|user_info|open_and_recently_viewed_files|git_status)\b[^>]*>.*?<\/(?:timestamp|system_reminder|system_notification|attached_files|side_chat_boundary|user_info|open_and_recently_viewed_files|git_status)>`;
+const SYSTEM_BLOCK_SOURCE = String.raw`<(?:timestamp|system_reminder|system_notification|attached_files|side_chat_boundary|user_info|open_and_recently_viewed_files|git_status)\b[^>]*>.*?<\/(?:timestamp|system_reminder|system_notification|attached_files|side_chat_boundary|user_info|open_and_recently_viewed_files|git_status)>`;
 const CHAT_SELECTION_RE = /^```chat_selection\nagent_id:\s*([0-9a-f-]+)\nselected_text:\n(.*?)\n```\s*/is;
+const CURSOR_CONTENT_TAG_RE = /<cursor-content\b([^>]*)>(?:<\/cursor-content>)?/gi;
+const VISUALIZATION_KIND_RE = /\bkind="visualization"/i;
+const VISUALIZATION_SRC_RE = /\bsrc="([^"]+)"/i;
 
 /**
  * Controls one tree walk or export.
@@ -84,6 +85,27 @@ interface CleanedUserText {
   selectionAgent?: string;
 }
 
+/** Cursor-specific fields stored on `Trajectory.extra.cursor`. */
+interface CursorTrajectoryExtra {
+  created_at?: string;
+  updated_at?: string;
+  subagent_type?: string | null;
+  is_archived?: boolean;
+}
+
+/** Cursor-specific fields stored on `Step.extra.cursor`. */
+interface CursorStepExtra {
+  bubble_ids?: string[];
+  selection_agent?: string;
+  thinking_duration_ms?: number;
+  turn_duration_ms?: number;
+}
+
+/** Cursor-specific fields stored on `ToolCall.extra.cursor`. */
+interface CursorToolCallExtra {
+  status?: string;
+}
+
 /** Return the first UUID found in `raw`, in lowercase. */
 export function parseSessionId(raw: string): string {
   const match = UUID_RE.exec(raw.trim());
@@ -116,7 +138,7 @@ export function buildTree(db: DatabaseSync, sessionRaw: string, options: ExportO
 /**
  * Read one session and the child composers selected by `options` into one ATIF-v1.8 document.
  * Embedded subagents are a flat list. Each keeps the root session id and stores its parent on
- * `extra.cursor.parent_trajectory_id`. When the exported steps still contain that child's tool call,
+ * `extra.atif_tools.parent_trajectory_id`. When the exported steps still contain that child's tool call,
  * the matching tool result also points at the child.
  */
 export function exportTrajectory(db: DatabaseSync, sessionRaw: string, options: ExportOptions): Trajectory {
@@ -195,13 +217,15 @@ function orderBubbles(bubbles: BubbleRecord[], headerOrder: string[] | undefined
 }
 
 /**
- * Fold ordered bubbles into ATIF steps. A type 1 bubble flushes the open agent step, then becomes
- * a user step unless the prompt and the selection are both empty. That user bubble's model name is
- * used on the following agent step. A type 2 bubble adds thinking and tool calls, when those options
- * are on, to the open agent step. Visible text emits that step. The next user bubble and the end of
- * the composer flush it, and an empty flush emits nothing. Capability type 30,
- * or any thinking text, marks thinking. A capability type 22 bubble with no text and no tool is
- * dropped, as is any other empty agent bubble that has neither thinking nor a tool.
+ * Fold ordered bubbles into ATIF steps. A type 1 bubble flushes the open agent step, resets
+ * `preceded_by_tool`, and becomes a user step unless the prompt and the selection are both empty.
+ * That user bubble's model name is used on the following agent step. A type 2 bubble adds thinking
+ * and tool calls, when those options are on, to the open agent step; bubbles with `toolFormerData`
+ * do not emit `text`. Non-tool visible text emits the open agent step and records any embedded
+ * `<cursor-content kind="visualization" src="...">` paths in `extra.atif_tools.visualizations`. The next
+ * user bubble and the end of the composer flush the open step, and an empty flush emits nothing.
+ * Capability type 30, or any thinking text, marks thinking. A capability type 22 bubble with no text
+ * and no tool is dropped, as is any other empty agent bubble that has neither thinking nor a tool.
  * A timestamp is kept only when it is ISO 8601.
  */
 function foldBubbles(
@@ -236,11 +260,13 @@ function foldBubbles(
       step.tool_calls = pending.toolCalls;
       step.observation = { results: pending.observations };
     }
-    const extra = cursorStepExtra({
+    const visualizations = message.length > 0 ? extractVisualizations(message) : [];
+    const extra = stepExtra({
       bubbleIds: pending.bubbleIds,
       precededByTool: sawTool,
       thinkingDurationMs: includeThinking ? pending.thinkingDurationMs : undefined,
       turnDurationMs,
+      visualizations,
     });
     if (extra) step.extra = extra;
     steps.push(step);
@@ -251,6 +277,7 @@ function foldBubbles(
   for (const bubble of bubbles) {
     if (bubble.type === 1) {
       emitAgent("", pending.lastTimestamp, pending.turnDurationMs);
+      sawTool = false;
       if (bubble.modelName) {
         modelHint = bubble.modelName;
         modelCounts.set(bubble.modelName, (modelCounts.get(bubble.modelName) ?? 0) + 1);
@@ -264,7 +291,7 @@ function foldBubbles(
       };
       stepId += 1;
       if (bubble.createdAt && ISO_8601.test(bubble.createdAt)) step.timestamp = bubble.createdAt;
-      const extra = cursorStepExtra({
+      const extra = stepExtra({
         bubbleIds: [bubble.bubbleId],
         selection: cleaned.selection,
         selectionAgent: cleaned.selectionAgent,
@@ -275,9 +302,10 @@ function foldBubbles(
     }
 
     if (bubble.type !== 2) continue;
-    const visible = bubble.text.trim().length > 0;
     const hasTool = bubble.tool !== undefined;
-    const thinkingFlag = bubble.capabilityType === 30 || (bubble.thinkingText !== undefined && bubble.thinkingText.length > 0);
+    const visible = !hasTool && bubble.text.trim().length > 0;
+    const thinkingFlag =
+      bubble.capabilityType === 30 || (bubble.thinkingText !== undefined && bubble.thinkingText.length > 0);
     if (!visible && !hasTool && (bubble.capabilityType === 22 || !thinkingFlag)) continue;
 
     if (thinkingFlag) {
@@ -340,7 +368,12 @@ function parseToolArguments(params: unknown, rawArgs: unknown): JsonObject {
   if (rawObject && !("args" in rawObject)) return toJsonObject(rawObject);
   const paramsObject = asJsonObject(params);
   if (paramsObject) return toJsonObject(paramsObject);
-  const raw = typeof rawArgs === "string" ? rawArgs : typeof params === "string" ? params : JSON.stringify(params ?? rawArgs ?? "");
+  const raw =
+    typeof rawArgs === "string"
+      ? rawArgs
+      : typeof params === "string"
+        ? params
+        : JSON.stringify(params ?? rawArgs ?? "");
   return { _raw: raw };
 }
 
@@ -366,23 +399,43 @@ function makeObservation(toolCallId: string, result: unknown): ObservationResult
   return observation;
 }
 
-function cursorStepExtra(input: {
+function extractVisualizations(text: string): string[] {
+  const sources: string[] = [];
+  CURSOR_CONTENT_TAG_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = CURSOR_CONTENT_TAG_RE.exec(text)) !== null) {
+    const attrs = match[1] ?? "";
+    if (!VISUALIZATION_KIND_RE.test(attrs)) continue;
+    const srcMatch = VISUALIZATION_SRC_RE.exec(attrs);
+    if (srcMatch?.[1]) sources.push(srcMatch[1]);
+  }
+  return sources;
+}
+
+function stepExtra(input: {
   bubbleIds: string[];
   precededByTool?: boolean | undefined;
   selection?: string | undefined;
   selectionAgent?: string | undefined;
   thinkingDurationMs?: number | undefined;
   turnDurationMs?: number | undefined;
+  visualizations?: string[] | undefined;
 }): JsonObject | undefined {
+  const atifTools: AtifToolsStepExtra = {};
+  if (input.selection) atifTools.selection = input.selection;
+  if (input.precededByTool !== undefined) atifTools.preceded_by_tool = input.precededByTool;
+  if (input.visualizations && input.visualizations.length > 0) atifTools.visualizations = input.visualizations;
+
   const cursor: CursorStepExtra = {};
   if (input.bubbleIds.length > 0) cursor.bubble_ids = input.bubbleIds;
-  if (input.selection) cursor.selection = input.selection;
   if (input.selectionAgent) cursor.selection_agent = input.selectionAgent;
-  if (input.precededByTool !== undefined) cursor.preceded_by_tool = input.precededByTool;
   if (input.thinkingDurationMs !== undefined) cursor.thinking_duration_ms = input.thinkingDurationMs;
   if (input.turnDurationMs !== undefined) cursor.turn_duration_ms = input.turnDurationMs;
-  if (Object.keys(cursor).length === 0) return undefined;
-  return { cursor: toJsonObject(cursor) };
+
+  const extra: JsonObject = {};
+  if (Object.keys(atifTools).length > 0) extra["atif_tools"] = toJsonObject(atifTools);
+  if (Object.keys(cursor).length > 0) extra["cursor"] = toJsonObject(cursor);
+  return Object.keys(extra).length > 0 ? extra : undefined;
 }
 
 function attachSubagentRefs(node: SessionNode): void {
@@ -411,7 +464,11 @@ function addRef(steps: Step[], toolCallId: string, trajectoryId: string): void {
  * Cursor sometimes stores a tool call id and a second token on one broken line.
  */
 function idsMatch(stored: string, childId: string): boolean {
-  const parts = (value: string): string[] => value.split("\n").map((part) => part.trim()).filter((part) => part.length > 0);
+  const parts = (value: string): string[] =>
+    value
+      .split("\n")
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0);
   const left = parts(stored);
   const right = parts(childId);
   return left.some((part) => right.includes(part));
@@ -419,16 +476,19 @@ function idsMatch(stored: string, childId: string): boolean {
 
 function toTrajectory(node: SessionNode, rootId: string, cursorVersion: string, isDocumentRoot: boolean): Trajectory {
   const descendants = flatten(node, rootId, cursorVersion);
-  const cursor: CursorTrajectoryExtra = {
+  const atifTools: AtifToolsTrajectoryExtra = {
     deeplink: `cursor://anysphere.cursor-deeplink/agent?id=${node.record.composerId}`,
+  };
+  if (node.record.title) atifTools.title = node.record.title;
+  if (node.record.workspace) atifTools.workspace = node.record.workspace;
+  if (node.record.parentComposerId) atifTools.parent_trajectory_id = node.record.parentComposerId;
+
+  const cursor: CursorTrajectoryExtra = {
     is_archived: node.record.isArchived,
     subagent_type: isDocumentRoot && !node.record.isSubagent ? null : node.record.subagentType,
   };
-  if (node.record.title) cursor.title = node.record.title;
-  if (node.record.workspace) cursor.workspace = node.record.workspace;
   if (node.record.createdAt !== undefined) cursor.created_at = new Date(node.record.createdAt).toISOString();
   if (node.record.updatedAt !== undefined) cursor.updated_at = new Date(node.record.updatedAt).toISOString();
-  if (node.record.parentComposerId) cursor.parent_trajectory_id = node.record.parentComposerId;
 
   const trajectory: Trajectory = {
     schema_version: "ATIF-v1.8",
@@ -440,7 +500,10 @@ function toTrajectory(node: SessionNode, rootId: string, cursorVersion: string, 
       ...(node.modelName ? { model_name: node.modelName } : {}),
     },
     steps: node.steps,
-    extra: { cursor: toJsonObject(cursor) },
+    extra: {
+      atif_tools: toJsonObject(atifTools),
+      cursor: toJsonObject(cursor),
+    },
   };
   if (isDocumentRoot && descendants.length > 0) trajectory.subagent_trajectories = descendants;
   return trajectory;

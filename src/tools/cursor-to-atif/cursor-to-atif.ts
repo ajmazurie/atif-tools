@@ -5,7 +5,14 @@ import { validateTrajectory } from "../../commons/atif/validate.js";
 import { ToolError } from "../../commons/errors.js";
 import { defaultIo, isDirectRun, writeJson, type Io } from "../../commons/io.js";
 import { defaultDbPath, openReadOnly } from "./cursor/db.js";
-import { buildTree, exportTrajectory, listSessions, parseSessionId, type SessionSummary, type TreeNode } from "./cursor/extract.js";
+import {
+  buildTree,
+  exportTrajectory,
+  listSessions,
+  parseSessionId,
+  type SessionSummary,
+  type TreeNode,
+} from "./cursor/extract.js";
 import { detectCursorVersion } from "./cursor/version.js";
 
 const HELP = `cursor-to-atif — read Cursor state.vscdb and emit ATIF-v1.8
@@ -165,6 +172,7 @@ function formatTree(node: TreeNode, depth = 0): string {
   return text;
 }
 
+// Set exitCode rather than calling process.exit() so Node drains piped stdout beyond the 64 KiB pipe buffer.
 if (isDirectRun(import.meta.url)) {
-  process.exit(main(process.argv.slice(2)));
+  process.exitCode = main(process.argv.slice(2));
 }

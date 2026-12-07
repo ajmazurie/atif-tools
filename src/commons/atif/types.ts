@@ -1,16 +1,10 @@
 /**
- * ATIF-v1.8 types, plus the optional `extra.cursor` extension.
+ * ATIF-v1.8 types, plus the optional producer-neutral `extra.atif_tools` extension.
  * Optional fields are omitted when absent. `extra` stays an open object so
- * non-Cursor producers remain valid.
+ * any ATIF producer remains valid.
  */
 
-export type JsonValue =
-  | null
-  | string
-  | number
-  | boolean
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+export type JsonValue = null | string | number | boolean | JsonValue[] | { [key: string]: JsonValue };
 
 export type JsonObject = { [key: string]: JsonValue };
 
@@ -128,37 +122,23 @@ export interface Trajectory {
   subagent_trajectories?: Trajectory[];
 }
 
-/**
- * Cursor fields stored on `Trajectory.extra.cursor`.
- * On a root composer that is not itself a subagent, `subagent_type` is null.
- */
-export interface CursorTrajectoryExtra {
+/** Producer-neutral session metadata stored on `Trajectory.extra.atif_tools`. */
+export interface AtifToolsTrajectoryExtra {
   title?: string;
   workspace?: string;
   deeplink?: string;
-  created_at?: string;
-  updated_at?: string;
   parent_trajectory_id?: string;
-  subagent_type?: string | null;
-  is_archived?: boolean;
 }
 
 /**
- * Cursor fields stored on `Step.extra.cursor`.
- * `selection` and `selection_agent` come from a leading chat_selection fence.
- * `preceded_by_tool` is true when a tool bubble was seen after the previous
- * visible agent message and before this agent step closed.
+ * Producer-neutral step metadata stored on `Step.extra.atif_tools`.
+ * `selection` holds a quoted excerpt that motivated the step or child trajectory.
+ * `preceded_by_tool` is true when a tool call ran after the previous visible agent message in the
+ * same user turn and before this agent step closed.
+ * `visualizations` lists embedded visualization `src` paths present in `message`.
  */
-export interface CursorStepExtra {
-  bubble_ids?: string[];
+export interface AtifToolsStepExtra {
   selection?: string;
-  selection_agent?: string;
   preceded_by_tool?: boolean;
-  thinking_duration_ms?: number;
-  turn_duration_ms?: number;
-}
-
-/** Cursor fields stored on `ToolCall.extra.cursor`. */
-export interface CursorToolCallExtra {
-  status?: string;
+  visualizations?: string[];
 }

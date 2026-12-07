@@ -7,6 +7,7 @@ import type { CanvasOptions } from "./types.js";
 export interface Card {
   id: string;
   kind: "session" | "branch";
+  trajectoryId: string;
   title?: string;
   deeplink?: string;
   quote?: string;
@@ -24,11 +25,12 @@ interface TrajectoryCards {
 
 /**
  * Build a card tree from a root trajectory and its flat embedded subagents.
- * The parent is `extra.cursor.parent_trajectory_id` when that id names a different known trajectory.
+ * The parent is `extra.atif_tools.parent_trajectory_id` when that id names a different known trajectory.
  * Otherwise it is the trajectory whose tool result references this subagent, or the root.
  * The subagent attaches by its first user selection: the parent's main card when that card contains
  * it, otherwise the last branch card of that parent that contains it, otherwise the main card.
  * With branches enabled, a user step after the first that has a selection starts a branch card on that rule.
+ * Non-root cards that have no renderable steps for the active options and no remaining children are pruned.
  */
 export function buildCardTree(root: Trajectory, options: CanvasOptions): Card {
   const rootKey = trajectoryKey(root);
@@ -49,6 +51,7 @@ export function buildCardTree(root: Trajectory, options: CanvasOptions): Card {
     target.children.push(cards.main);
   }
 
+  pruneEmptyChildren(rootCards.main, options);
   assignDepth(rootCards.main, 0);
   return rootCards.main;
 }
@@ -74,29 +77,32 @@ function buildTrajectoryCards(
   isRoot: boolean,
   options: CanvasOptions,
 ): TrajectoryCards {
-  const cursor = cursorBag(trajectory.extra);
+  const meta = atifToolsBag(trajectory.extra);
   const main: Card = {
     id: cardIdForSession(key),
     kind: "session",
+    trajectoryId: key,
     steps: [],
     depth: 0,
     firstTimestamp: "",
     children: [],
   };
-  if (typeof cursor?.["title"] === "string" && cursor["title"].length > 0) main.title = cursor["title"];
-  if (typeof cursor?.["deeplink"] === "string" && cursor["deeplink"].length > 0) main.deeplink = cursor["deeplink"];
+  if (typeof meta?.["title"] === "string" && meta["title"].length > 0) main.title = meta["title"];
+  if (typeof meta?.["deeplink"] === "string" && meta["deeplink"].length > 0) main.deeplink = meta["deeplink"];
 
   const cards = [main];
   let active = main;
   let branchIndex = 0;
-  trajectory.steps.forEach((step, index) => {
+  let seenUserStep = false;
+  for (const step of trajectory.steps) {
     const selection = stepSelection(step);
-    if (options.branches && index > 0 && step.source === "user" && selection) {
+    if (options.branches && seenUserStep && step.source === "user" && selection) {
       branchIndex += 1;
       const parent = chooseParent(cards, selection);
       const branch: Card = {
         id: shortHash(`branch|${key}|${branchIndex}|${step.step_id}`),
         kind: "branch",
+        trajectoryId: key,
         quote: selection,
         steps: [],
         depth: 0,
@@ -108,9 +114,10 @@ function buildTrajectoryCards(
       cards.push(branch);
       active = branch;
     }
+    if (step.source === "user") seenUserStep = true;
     if (!active.firstTimestamp && step.timestamp) active.firstTimestamp = step.timestamp;
     active.steps.push(step);
-  });
+  }
 
   if (!isRoot) {
     const opening = firstUserSelection(trajectory);
@@ -119,9 +126,27 @@ function buildTrajectoryCards(
   return { main, cards };
 }
 
+function stepHasRenderableContent(step: Step, options: CanvasOptions): boolean {
+  if (step.source === "user") return true;
+  if (options.includeThinking && step.reasoning_content?.trim()) return true;
+  if (typeof step.message === "string") {
+    if (step.message.trim().length > 0) return true;
+  } else if (step.message.some((part) => part.type !== "text" || part.text.trim().length > 0)) {
+    return true;
+  }
+  return options.includeTools && (step.tool_calls?.length ?? 0) > 0;
+}
+
+function pruneEmptyChildren(card: Card, options: CanvasOptions): void {
+  card.children = card.children.filter((child) => {
+    pruneEmptyChildren(child, options);
+    return child.children.length > 0 || child.steps.some((step) => stepHasRenderableContent(step, options));
+  });
+}
+
 function resolveParentKey(sub: Trajectory, root: Trajectory, subs: Trajectory[]): string {
   const ownKey = trajectoryKey(sub);
-  const hinted = cursorBag(sub.extra)?.["parent_trajectory_id"];
+  const hinted = atifToolsBag(sub.extra)?.["parent_trajectory_id"];
   const known = new Set([trajectoryKey(root), ...subs.map((item) => trajectoryKey(item))]);
   if (typeof hinted === "string" && hinted !== ownKey && known.has(hinted)) return hinted;
 
@@ -174,16 +199,22 @@ function firstUserSelection(trajectory: Trajectory): string | undefined {
 }
 
 function stepSelection(step: Step): string | undefined {
-  const selection = cursorBag(step.extra)?.["selection"];
+  const selection = atifToolsBag(step.extra)?.["selection"];
   return typeof selection === "string" && selection.length > 0 ? selection : undefined;
 }
 
-function cursorBag(extra: Step["extra"]): Record<string, unknown> | undefined {
-  if (!extra) return undefined;
-  return isPlainObject(extra["cursor"]) ? extra["cursor"] : undefined;
+/** Display title for a session card, falling back to `Session <first-8-chars>` when untitled with a deeplink. */
+export function cardTitle(card: Card): string | undefined {
+  if (card.kind === "branch") return undefined;
+  return card.title ?? (card.deeplink ? `Session ${card.trajectoryId.slice(0, 8)}` : undefined);
 }
 
-function messageText(step: Step): string {
+export function atifToolsBag(extra: Step["extra"]): Record<string, unknown> | undefined {
+  if (!extra) return undefined;
+  return isPlainObject(extra["atif_tools"]) ? extra["atif_tools"] : undefined;
+}
+
+export function messageText(step: Step): string {
   if (typeof step.message === "string") return step.message;
   return step.message.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
